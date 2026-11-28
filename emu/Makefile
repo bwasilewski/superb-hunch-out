@@ -4,9 +4,9 @@ BUILD := ../build/emu
 
 all: $(BUILD)/runner
 
-$(BUILD)/runner: runner.c snes.c cpu.c ppu.c ppu_render.c cpu.h ppu.h snes.h optable.h
+$(BUILD)/runner: runner.c snes.c cpu.c ppu.c ppu_render.c spc700.c dsp.c spc700.h dsp.h cpu.h ppu.h snes.h optable.h
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ runner.c snes.c cpu.c ppu.c ppu_render.c
+	$(CC) $(CFLAGS) -o $@ runner.c snes.c cpu.c ppu.c ppu_render.c spc700.c dsp.c -lm
 
 clean:
 	rm -rf $(BUILD)

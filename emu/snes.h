@@ -2,6 +2,8 @@
 #include <stddef.h>
 #include "cpu.h"
 #include "ppu.h"
+#include "spc700.h"
+#include "dsp.h"
 
 /* Headless SNES: 65816 + LoROM bus + enough hardware behaviour to run game
  * logic (DMA, timing/NMI/IRQ, multiply/divide, joypads, SPC IPL handshake).
@@ -31,10 +33,18 @@ typedef struct Snes {
 
     /* fake SPC700 */
     uint8_t apu_in[4], apu_out[4];
+    int apu_pending;            /* IPL command byte written, not yet processed */
     int apu_state;              /* 0 boot, 1 transfer, 2 running */
     uint8_t apu_expect;
     uint16_t apu_addr;
     uint8_t apu_ram[0x10000];
+    Spc spc;
+    Dsp dsp;
+    struct { uint8_t target, stage1, stage2; int cyc; } tmr[3];
+    uint8_t apu_ctrl, apu_en, apu_dspaddr;
+    uint64_t apu_target_m;      /* SPC cycle target in 1/1000 cycles */
+    int16_t audio[2 * 1024];    /* interleaved stereo samples produced since the last drain */
+    int audio_n;
 
     /* HDMA channel state */
     struct { uint32_t table, ind; uint8_t counter; bool repeat, active, xfer; } hd[8];

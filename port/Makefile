@@ -5,10 +5,10 @@ OBJ := $(BUILD)/obj
 EMU := ../emu
 GEN := $(wildcard gen/*.c)
 
-CORE_OBJS := $(OBJ)/emu_cpu.o $(OBJ)/emu_snes.o $(OBJ)/emu_ppu.o $(OBJ)/emu_ppu_render.o \
+CORE_OBJS := $(OBJ)/emu_cpu.o $(OBJ)/emu_spc700.o $(OBJ)/emu_dsp.o $(OBJ)/emu_snes.o $(OBJ)/emu_ppu.o $(OBJ)/emu_ppu_render.o \
              $(OBJ)/runtime.o $(patsubst gen/%.c,$(OBJ)/gen_%.o,$(GEN))
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2 2>/dev/null)
-SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null)
+SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
@@ -16,7 +16,7 @@ $(BUILD)/spo: $(OBJ)/main.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
-	$(CC) -o $@ $^
+	$(CC) -o $@ $^ -lm
 
 $(OBJ)/emu_%.o: $(EMU)/%.c
 	@mkdir -p $(OBJ)

@@ -3,7 +3,7 @@
  * usage: spo ROM [--scale N] [--vsync] [--par] [--interp]
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
- *        F5 / F9 = save / load state, F11 = fullscreen, Tab = fast-forward, P = pause, Esc = quit
+ *        F5 / F9 = save / load state, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -117,12 +117,13 @@ static uint16_t read_pad(void) {
 
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL;
-    int scale = 3, vsync = 0, par = 0, interp = 0; long frames = -1;
+    int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--vsync")) vsync = 1;
         else if (!strcmp(argv[i], "--par")) par = 1;
         else if (!strcmp(argv[i], "--interp")) interp = 1;
+        else if (!strcmp(argv[i], "--mute")) nosound = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bmp") && i + 1 < argc) bmp = argv[++i];
         else if (argv[i][0] != '-') rom_path = argv[i];
@@ -140,7 +141,7 @@ int main(int argc, char **argv) {
     if (!interp) { recomp_init(); snes.step = recomp_step; }
     sram_load(srm);
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     int ww = (par ? W * 8 / 7 : W) * scale, wh = H * scale;
     SDL_Window *win = SDL_CreateWindow("Super Punch-Out!! (native)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        ww, wh, SDL_WINDOW_RESIZABLE);
@@ -152,7 +153,17 @@ int main(int argc, char **argv) {
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     pad_open();
 
-    int running = 1, paused = 0, fast = 0, fullscreen = 0;
+    int running = 1, paused = 0, fast = 0, fullscreen = 0, muted = nosound;
+    SDL_AudioDeviceID adev = 0;
+    if (!nosound) {
+        SDL_AudioSpec want, have;
+        SDL_zero(want);
+        want.freq = 32000; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
+        adev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);     /* SDL converts to the device rate */
+        if (!adev) fprintf(stderr, "audio disabled: %s\n", SDL_GetError());
+    }
+    int audio_started = 0;
+    const Uint32 frame_bytes = 534 * 4;
     long frame = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
@@ -166,6 +177,7 @@ int main(int argc, char **argv) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: running = 0; break;
                 case SDLK_p: paused = !paused; break;
+                case SDLK_m: muted = !muted; break;
                 case SDLK_F5: state_save(st); break;
                 case SDLK_F9: state_load(st); break;
                 case SDLK_F11:
@@ -180,7 +192,16 @@ int main(int argc, char **argv) {
         if (!paused) {
             snes.joy[0] = read_keys() | read_pad();
             int runs = fast ? 4 : 1;
-            while (runs--) { snes_run_frame(&snes); frame++; fps_frames++; }
+            while (runs--) {
+                snes_run_frame(&snes); frame++; fps_frames++;
+                if (adev && !muted && !fast && snes.audio_n) {
+                    Uint32 queued = SDL_GetQueuedAudioSize(adev);
+                    if (queued < 8 * frame_bytes)              /* keep latency bounded: drop when far ahead */
+                        SDL_QueueAudio(adev, snes.audio, (Uint32)snes.audio_n * 4);
+                    if (!audio_started && queued >= 2 * frame_bytes) { SDL_PauseAudioDevice(adev, 0); audio_started = 1; }
+                } else if (adev && audio_started && (muted || fast)) SDL_ClearQueuedAudio(adev);
+                snes.audio_n = 0;
+            }
         }
         SDL_UpdateTexture(tex, NULL, fb, W * 4);
         SDL_RenderClear(ren);
@@ -214,6 +235,7 @@ int main(int argc, char **argv) {
                recomp_blocks_run, recomp_interp_steps);
     }
     sram_save(srm);
+    if (adev) SDL_CloseAudioDevice(adev);
     if (pad) SDL_GameControllerClose(pad);
     SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
     return 0;

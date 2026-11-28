@@ -101,6 +101,7 @@ static uint64_t state_hash(const Snes *s) {
     h = fnv(h, s->wram, sizeof s->wram); h = fnv(h, s->sram, sizeof s->sram);
     h = fnv(h, s->ppu.vram, sizeof s->ppu.vram); h = fnv(h, s->ppu.oam, sizeof s->ppu.oam);
     h = fnv(h, s->ppu.cgram, sizeof s->ppu.cgram);
+    h = fnv(h, s->apu_ram, sizeof s->apu_ram); h = fnv(h, s->dsp.registers, sizeof s->dsp.registers);
     return h;
 }
 
@@ -113,6 +114,23 @@ static void on_write_watch(Snes *s, uint32_t a, uint8_t v) {
 static void on_insn_print(Cpu *c, uint32_t addr, uint8_t op) {
     Snes *s = c->ctx;
     printf("%06X op=%02X a=%04X x=%04X y=%04X s=%04X p=%02X mdr=%02X sl=%d ls=%llu cyc=%llu\n", addr, op, c->a, c->x, c->y, c->s, c->p, s->mdr, s->scanline, (unsigned long long)s->line_start, (unsigned long long)c->cycles);
+}
+
+static int16_t *wav_buf; static size_t wav_n, wav_cap;
+static void wav_collect(Snes *s) {
+    if (wav_n + s->audio_n > wav_cap) { wav_cap = (wav_cap + s->audio_n) * 2; wav_buf = realloc(wav_buf, wav_cap * 4); }
+    memcpy(wav_buf + wav_n * 2, s->audio, (size_t)s->audio_n * 4);
+    wav_n += s->audio_n; s->audio_n = 0;
+}
+static uint64_t audio_hash = 1469598103934665603ull;
+static void wav_write(const char *path) {
+    FILE *f = fopen(path, "wb");
+    uint32_t data = (uint32_t)(wav_n * 4), rate = 32000, byte_rate = rate * 4, riff = 36 + data;
+    uint16_t fmt = 1, ch = 2, align = 4, bits = 16; uint32_t fmtlen = 16;
+    fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fmtlen, 4, 1, f);
+    fwrite(&fmt, 2, 1, f); fwrite(&ch, 2, 1, f); fwrite(&rate, 4, 1, f); fwrite(&byte_rate, 4, 1, f);
+    fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f); fwrite("data", 1, 4, f); fwrite(&data, 4, 1, f);
+    fwrite(wav_buf, 4, wav_n, f); fclose(f);
 }
 
 static uint32_t rng = 1;
@@ -168,7 +186,7 @@ static void dump(const char *path) {
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s ROM OUT [--frames N] [--fuzz SEED] [--explore ITERS SEED] [--verbose]\n", argv[0]); return 1; }
-    bool use_recomp = false; uint32_t watch_addr = 0xFFFFFFFF; long itrace = -1; long regs_from = -1, regs_to = -1; long hash_every = 0, dump_frame = -1; const char *dump_path = NULL; long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false;
+    bool use_recomp = false; const char *wav_path = NULL; uint32_t watch_addr = 0xFFFFFFFF; long itrace = -1; long regs_from = -1, regs_to = -1; long hash_every = 0, dump_frame = -1; const char *dump_path = NULL; long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) { fuzz = true; rng = atoi(argv[++i]) | 1; }
@@ -179,6 +197,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watch_addr = strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--regs") && i + 2 < argc) { regs_from = atol(argv[++i]); regs_to = atol(argv[++i]); }
         else if (!strcmp(argv[i], "--itrace") && i + 1 < argc) itrace = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
         else if (!strcmp(argv[i], "--hash") && i + 1 < argc) hash_every = atol(argv[++i]);
         else if (!strcmp(argv[i], "--recomp")) use_recomp = true;
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
@@ -264,6 +283,8 @@ int main(int argc, char **argv) {
 #endif
             }
             snes_run_frame(&snes);
+            audio_hash = fnv(audio_hash, snes.audio, (size_t)snes.audio_n * 4);
+            if (wav_path) wav_collect(&snes); else snes.audio_n = 0;
             if (fr == itrace) {
                 snes.cpu.on_insn = NULL;
 #ifdef USE_RECOMP
@@ -273,7 +294,7 @@ int main(int argc, char **argv) {
             if (fr >= regs_from && fr <= regs_to)
                 printf("f%ld pc=%02X:%04X a=%04X x=%04X y=%04X s=%04X d=%04X db=%02X p=%02X e=%d cyc=%llu\n", fr, snes.cpu.pb, snes.cpu.pc,
                        snes.cpu.a, snes.cpu.x, snes.cpu.y, snes.cpu.s, snes.cpu.d, snes.cpu.db, snes.cpu.p, snes.cpu.e, (unsigned long long)snes.cpu.cycles);
-            if (hash_every && fr % hash_every == 0) printf("%ld %016llx\n", fr, (unsigned long long)state_hash(&snes));
+            if (hash_every && fr % hash_every == 0) printf("%ld %016llx %016llx\n", fr, (unsigned long long)state_hash(&snes), (unsigned long long)audio_hash);
             if (dump_path && fr == dump_frame) { FILE *d = fopen(dump_path, "wb"); fwrite(snes.wram, 1, sizeof snes.wram, d); fwrite(snes.ppu.vram, 1, 0x10000, d); fclose(d); }
             if (shot_path && fr == shot_frame) write_png(shot_path, fbuf, 256, 224, 2);
             if (verbose && fr % 60 == 0)
@@ -300,6 +321,17 @@ int main(int argc, char **argv) {
 #ifdef USE_RECOMP
     if (use_recomp) fprintf(stderr, "recomp: blocks=%llu interp_steps=%llu\n", recomp_blocks_run, recomp_interp_steps);
 #endif
+    if (verbose) {
+        Spc *c = &snes.spc;
+        fprintf(stderr, "SPC pc=%04X a=%02X x=%02X y=%02X sp=%02X psw=%02X cycles=%llu stopped=%d sleeping=%d ctrl=%02X\n",
+                c->pc, c->a, c->x, c->y, c->sp, c->psw, (unsigned long long)c->cycles, c->stopped, c->sleeping, snes.apu_ctrl);
+        fprintf(stderr, "ports in=%02X%02X%02X%02X out=%02X%02X%02X%02X\n", snes.apu_in[0], snes.apu_in[1], snes.apu_in[2], snes.apu_in[3],
+                snes.apu_out[0], snes.apu_out[1], snes.apu_out[2], snes.apu_out[3]);
+        fprintf(stderr, "DSP regs:");
+        for (int i = 0; i < 128; i++) { if (i % 16 == 0) fprintf(stderr, "\n %02X:", i); fprintf(stderr, " %02X", snes.dsp.registers[i]); }
+        fprintf(stderr, "\ntimers: en=%d t0=%d/%d t1=%d/%d t2=%d/%d\n", snes.apu_en, snes.tmr[0].target, snes.tmr[0].stage2, snes.tmr[1].target, snes.tmr[1].stage2, snes.tmr[2].target, snes.tmr[2].stage2);
+    }
+    if (wav_path) { wav_write(wav_path); fprintf(stderr, "wav: %zu samples (%.1fs)\n", wav_n, wav_n / 32000.0); }
     dump(argv[2]);
     return 0;
 }

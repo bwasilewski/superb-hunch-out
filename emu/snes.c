@@ -17,14 +17,94 @@ void snes_init(Snes *s, const uint8_t *rom, size_t size) {
     s->cpu.ctx = s;
     memset(s->wram, 0, sizeof s->wram);
     s->apu_out[0] = 0xAA; s->apu_out[1] = 0xBB;
+    dsp_init(&s->dsp);
     cpu_reset(&s->cpu);
 }
 
 /* ------------------------------------------------------------------ APU */
-static void apu_write(Snes *s, int port, uint8_t v) {
-    s->apu_in[port] = v;
-    if (s->apu_state == 2) { s->apu_out[port] = v; return; }   /* echo */
-    if (port != 0) return;
+/* The IPL boot-ROM upload protocol is emulated at protocol level; once the game
+ * issues the "execute" command, the real SPC700 + DSP run the uploaded driver. */
+#define SPC_CYCLES_PER_LINE_M 65030          /* 1364 master clocks / 20.9746, in 1/1000 */
+
+static uint8_t spc_bus_read(void *ctx, uint16_t a) {
+    Snes *s = ctx;
+    if (a < 0xF0 || a > 0xFF) return s->apu_ram[a];
+    switch (a) {
+    case 0xF2: return s->apu_dspaddr;
+    case 0xF3: return dsp_read(&s->dsp, s->apu_dspaddr);
+    case 0xF4: case 0xF5: case 0xF6: case 0xF7: return s->apu_in[a - 0xF4];
+    case 0xF8: case 0xF9: return s->apu_ram[a];
+    case 0xFD: case 0xFE: case 0xFF: {
+        int i = a - 0xFD; uint8_t v = s->tmr[i].stage2 & 15; s->tmr[i].stage2 = 0; return v;
+    }
+    default: return 0;
+    }
+}
+
+static void spc_bus_write(void *ctx, uint16_t a, uint8_t v) {
+    Snes *s = ctx;
+    s->apu_ram[a] = v;
+    if (a < 0xF0 || a > 0xFF) return;
+    switch (a) {
+    case 0xF1:
+        for (int i = 0; i < 3; i++)
+            if (((v >> i) & 1) && !((s->apu_en >> i) & 1)) { s->tmr[i].stage1 = 0; s->tmr[i].stage2 = 0; }
+        s->apu_en = v & 7;
+        if (v & 0x10) s->apu_in[0] = s->apu_in[1] = 0;
+        if (v & 0x20) s->apu_in[2] = s->apu_in[3] = 0;
+        s->apu_ctrl = v;
+        break;
+    case 0xF2: s->apu_dspaddr = v; break;
+    case 0xF3: if (!(s->apu_dspaddr & 0x80)) dsp_write(&s->dsp, s->apu_dspaddr, v); break;
+    case 0xF4: case 0xF5: case 0xF6: case 0xF7: s->apu_out[a - 0xF4] = v; break;
+    case 0xFA: case 0xFB: case 0xFC: s->tmr[a - 0xFA].target = v; break;
+    default: break;
+    }
+}
+
+static void apu_timers(Snes *s, int cycles) {
+    static const int div[3] = {128, 128, 16};
+    for (int i = 0; i < 3; i++) {
+        s->tmr[i].cyc += cycles;
+        while (s->tmr[i].cyc >= div[i]) {
+            s->tmr[i].cyc -= div[i];
+            if (!((s->apu_en >> i) & 1)) continue;
+            s->tmr[i].stage1++;
+            if (s->tmr[i].stage1 == s->tmr[i].target) {       /* target 0 == 256 (8-bit wrap) */
+                s->tmr[i].stage1 = 0;
+                s->tmr[i].stage2 = (s->tmr[i].stage2 + 1) & 15;
+            }
+        }
+    }
+}
+
+static void apu_flush(Snes *s);
+
+/* Advance the audio subsystem by one scanline of SPC time. */
+static void apu_run_line(Snes *s) {
+    apu_flush(s);
+    s->apu_target_m += SPC_CYCLES_PER_LINE_M;
+    uint64_t target = s->apu_target_m / 1000;
+    Spc *c = &s->spc;
+    if (s->apu_state != 2) { c->cycles = target; return; }
+    c->ctx = s; c->read = spc_bus_read; c->write = spc_bus_write;
+    while (c->cycles < target) {
+        int cy = spc_step(c);
+        apu_timers(s, cy);
+        for (int i = 0; i < cy; i++) {
+            dsp_tick(&s->dsp, s->apu_ram);
+            if (s->dsp.sample_ready) {
+                s->dsp.sample_ready = 0;
+                if (s->audio_n < 1024) { s->audio[2 * s->audio_n] = s->dsp.out_l; s->audio[2 * s->audio_n + 1] = s->dsp.out_r; s->audio_n++; }
+            }
+        }
+    }
+}
+
+/* IPL protocol step: runs when the port-0 command byte has been written and the
+ * other ports have had a chance to settle (the real IPL reads them a few cycles later). */
+static void apu_ipl_command(Snes *s) {
+    uint8_t v = s->apu_in[0];
     if (s->apu_state == 0) {
         if (v == 0xCC) {
             s->apu_addr = s->apu_in[2] | (s->apu_in[3] << 8);
@@ -32,20 +112,39 @@ static void apu_write(Snes *s, int port, uint8_t v) {
         }
         return;
     }
-    /* transfer state */
     if (v == s->apu_expect) {
         s->apu_ram[s->apu_addr++] = s->apu_in[1];
         s->apu_out[0] = v;
         s->apu_expect++;
     } else {
         s->apu_out[0] = v;
-        if (s->apu_in[1] == 0) {            /* execute */
+        if (s->apu_in[1] == 0) {                   /* execute: hand control to the uploaded program */
             s->apu_state = 2;
-            s->apu_out[1] = s->apu_out[2] = s->apu_out[3] = 0;   /* out[0] keeps the echo */
-        } else {                            /* new block */
+            s->apu_out[1] = s->apu_out[2] = s->apu_out[3] = 0;
+            memset(&s->spc, 0, sizeof s->spc);
+            s->spc.pc = s->apu_in[2] | (s->apu_in[3] << 8);
+            s->spc.sp = 0xEF;
+            s->spc.cycles = s->apu_target_m / 1000;
+        } else {                                   /* new block */
             s->apu_addr = s->apu_in[2] | (s->apu_in[3] << 8);
             s->apu_expect = 0;
         }
+    }
+}
+
+static void apu_flush(Snes *s) {
+    if (s->apu_pending) { s->apu_pending = 0; apu_ipl_command(s); }
+}
+
+static void apu_write(Snes *s, int port, uint8_t v) {
+    if (s->apu_state == 2) { s->apu_in[port] = v; return; }   /* the real SPC700 reads the ports itself */
+    if (port == 0) {
+        apu_flush(s);                              /* a previous command not yet seen */
+        s->apu_in[0] = v;
+        s->apu_pending = 1;
+    } else {
+        s->apu_in[port] = v;
+        apu_flush(s);
     }
 }
 
@@ -104,6 +203,7 @@ static uint8_t reg_read(Snes *s, uint16_t off) {
         default: v = ppu_read(&s->ppu, off, s->mdr); break;
         }
     } else if (off >= 0x2140 && off < 0x2180) {
+        apu_flush(s);
         v = s->apu_out[off & 3];
     } else if (off == 0x2180) {
         uint32_t a = s->wmadd_l | (s->wmadd_m << 8) | ((s->wmadd_h & 1) << 16);
@@ -295,6 +395,7 @@ void snes_run_frame(Snes *s) {
             s->step_budget = CYCLES_PER_LINE - (int)(s->cpu.cycles - s->line_start);
             if (s->step) s->step(s); else cpu_step(&s->cpu);
         }
+        apu_run_line(s);
     }
     s->frame++;
 }
