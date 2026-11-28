@@ -15,6 +15,8 @@
 #include "colors.h"
 #include "menu.h"
 #include "settings.h"
+#include "audio.h"
+#include "hooks.h"
 #include "filter.h"
 #include "rewind.h"
 #include "png.h"
@@ -192,7 +194,7 @@ int main(int argc, char **argv) {
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
     int vsync = 0, interp = 0, nosound = 0; long frames = -1;
     int cli_wide = -1, cli_filter = -1, cli_integer = -1, cli_rewind = -1, rewind_shot_steps = 0;     /* command-line overrides of the saved video settings */
-    const char *video_cfg = NULL, *filter_shot = NULL, *rewind_shot = NULL;
+    const char *video_cfg = NULL, *audio_cfgfile = NULL, *cheats_cfgfile = NULL, *filter_shot = NULL, *rewind_shot = NULL;
     scale = 3; par = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -212,6 +214,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--integer-scale")) cli_integer = 1;
         else if (!strcmp(argv[i], "--no-integer-scale")) cli_integer = 0;
         else if (!strcmp(argv[i], "--video-config") && i + 1 < argc) video_cfg = argv[++i];
+        else if (!strcmp(argv[i], "--audio-config") && i + 1 < argc) audio_cfgfile = argv[++i];
+        else if (!strcmp(argv[i], "--cheats-config") && i + 1 < argc) cheats_cfgfile = argv[++i];
         else if (!strcmp(argv[i], "--filter-shot") && i + 1 < argc) filter_shot = argv[++i];   /* headless: also save the filtered picture */
         else if (!strcmp(argv[i], "--widescreen")) {
             cli_wide = 1; wide_a = 16; wide_b = 9;
@@ -271,12 +275,14 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
 
     settings_init(video_cfg);
+    audio_init(audio_cfgfile);
+    hooks_init(cheats_cfgfile);
     if (cli_wide >= 0) settings.widescreen = cli_wide;
     if (cli_filter >= 0) settings.filter = cli_filter;
     if (cli_integer >= 0) settings.integer_scale = cli_integer;
@@ -393,9 +399,10 @@ int main(int argc, char **argv) {
             while (runs--) {
                 snapshot();
                 rewind_record(&snap);
-                snes_run_frame(&snes); frame++; fps_frames++;
+                snes_run_frame(&snes); hooks_frame(snes.wram, snes.ppu.bgmode); frame++; fps_frames++;
                 if (adev && !muted && !fast && snes.audio_n) {
                     Uint32 queued = SDL_GetQueuedAudioSize(adev);
+                    audio_process(snes.audio, snes.audio_n);
                     if (queued < 8 * frame_bytes)              /* keep latency bounded: drop when far ahead */
                         SDL_QueueAudio(adev, snes.audio, (Uint32)snes.audio_n * 4);
                     if (!audio_started && queued >= 2 * frame_bytes) { SDL_PauseAudioDevice(adev, 0); audio_started = 1; }

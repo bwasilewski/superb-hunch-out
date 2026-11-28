@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -37,6 +37,12 @@ $(OBJ)/menu.o: menu.c font5x7.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
 $(OBJ)/settings.o: settings.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/audio.o: audio.c audio.h
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
+$(OBJ)/hooks.o: hooks.c hooks.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/filter.o: filter.c
@@ -83,3 +89,19 @@ $(BUILD)/rewind_test: tests/rewind_test.c rewind.c rewind.h $(EMU)/cpu.c $(EMU)/
 test-rewind: $(BUILD)/rewind_test
 	$(BUILD)/rewind_test ../baserom/spo_usa.sfc
 .PHONY: test-rewind
+
+# audio options test: volume/width/low-pass maths and the interpolation modes against the real emulator (skips if the ROM is missing)
+$(BUILD)/audio_test: tests/audio_test.c audio.c audio.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/audio_test.c audio.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
+test-audio: $(BUILD)/audio_test
+	$(BUILD)/audio_test ../baserom/spo_usa.sfc
+.PHONY: test-audio
+
+# cheats / hooks test: config parsing, and infinite stamina against the real emulator (skips if the ROM is missing)
+$(BUILD)/hooks_test: tests/hooks_test.c hooks.c hooks.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/hooks_test.c hooks.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
+test-hooks: $(BUILD)/hooks_test
+	$(BUILD)/hooks_test ../baserom/spo_usa.sfc
+.PHONY: test-hooks

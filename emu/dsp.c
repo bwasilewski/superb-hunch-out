@@ -130,7 +130,32 @@ static void brr_decode(Dsp *d, DspVoice *v, const uint8_t *ram) {
     }
 }
 
+int dsp_interp_mode = DSP_INTERP_GAUSS;
+unsigned dsp_voice_mute = 0;
+
+/* Alternative interpolators for the four BRR samples around the read position (s1 and s2 are the pair being
+ * interpolated between, t = 0..255 the position). These are brighter than the hardware's Gaussian filter, which
+ * deliberately low-passes the sound. */
+static int alt_interpolate(const DspVoice *v) {
+    int t = (v->gaussianOffset >> 4) & 0xFF;
+    int o = (v->bufferOffset + (v->gaussianOffset >> 12)) % 12;
+    int s0 = v->buffer[o]; if (++o >= 12) o = 0;
+    int s1 = v->buffer[o]; if (++o >= 12) o = 0;
+    int s2 = v->buffer[o]; if (++o >= 12) o = 0;
+    int s3 = v->buffer[o];
+    int out;
+    if (dsp_interp_mode == DSP_INTERP_LINEAR) out = s1 + (((s2 - s1) * t) >> 8);
+    else {                                           /* Catmull-Rom cubic */
+        int a = -s0 + 3 * s1 - 3 * s2 + s3, b = 2 * s0 - 5 * s1 + 4 * s2 - s3, c = s2 - s0;
+        long long u = t;
+        long long r = 2LL * s1 * 65536 + (long long)c * u * 256 + (long long)b * u * u + (long long)a * u * u * u / 256;
+        out = (int)(r / (2 * 65536));
+    }
+    return sclamp16(out) & ~1;
+}
+
 static int gaussian_interpolate(const DspVoice *v) {
+    if (dsp_interp_mode != DSP_INTERP_GAUSS) return alt_interpolate(v);
     int offset = (v->gaussianOffset >> 4) & 0xFF;
     const int16_t *forward = gauss + 255 - offset;
     const int16_t *reverse = gauss + offset;
@@ -147,6 +172,7 @@ static int gaussian_interpolate(const DspVoice *v) {
 /* ------------------------------------------------------------------ voices */
 static void voice_output(Dsp *d, DspVoice *v, int ch) {
     int amp = d->latch.output * v->volume[ch] >> 7;
+    if (dsp_voice_mute & (1u << (v->index >> 4))) amp = 0;
     d->mainvol.output[ch] = sclamp16(d->mainvol.output[ch] + amp);
     if (v->_echo) d->echo.output[ch] = sclamp16(d->echo.output[ch] + amp);
 }

@@ -2,6 +2,8 @@
 #include "colors.h"
 #include "ppu.h"
 #include "settings.h"
+#include "audio.h"
+#include "hooks.h"
 #include "input.h"
 #include <stdio.h>
 #include <string.h>
@@ -11,8 +13,8 @@
 enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "CONTROLS", "RESET COLORS", "CLOSE" };
+enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH, ROW_STAMINA, ROW_CUSTOMRAM, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO", "INF STAMINA", "RAM PATCHES", "CONTROLS", "RESET COLORS", "CLOSE" };
 #define MAIN_VISIBLE 9
 static int main_scroll;
 static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of history */
@@ -63,6 +65,16 @@ static void enter_custom(int which) {
 static int apply_custom(int save) {
     colors_set_rgb555_ex(custom_which, ch_val[0] | ch_val[1] << 5 | ch_val[2] << 10, save);
     return MENU_COLORS_CHANGED;
+}
+
+/* Change one of the audio rows by 'dir'. Nothing needs redrawing. */
+static void change_audio(int row, int dir) {
+    if (row == ROW_VOLUME) { audio_cfg.volume += dir * 5; if (audio_cfg.volume < 0) audio_cfg.volume = 0; if (audio_cfg.volume > 100) audio_cfg.volume = 100; }
+    else if (row == ROW_INTERP) audio_cfg.interp = (audio_cfg.interp + dir + 3) % 3;
+    else if (row == ROW_LOWPASS) audio_cfg.lowpass = (audio_cfg.lowpass + dir + LOWPASS_COUNT) % LOWPASS_COUNT;
+    else { audio_cfg.width += dir * 10; if (audio_cfg.width < 0) audio_cfg.width = 0; if (audio_cfg.width > 200) audio_cfg.width = 200; }
+    audio_apply();
+    audio_save();
 }
 
 /* Change one of the video rows by 'dir' (+1/-1; toggles just flip). */
@@ -135,6 +147,15 @@ int menu_update(uint16_t pad, int esc) {
         } else if (sel <= ROW_AUTOPAUSE) {
             if (fire(pad, PAD_LEFT)) changed = change_video(sel, -1);
             if (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) changed |= change_video(sel, 1);
+        } else if (sel <= ROW_WIDTH) {
+            if (fire(pad, PAD_LEFT)) change_audio(sel, -1);
+            if (fire(pad, PAD_RIGHT) || ((sel == ROW_INTERP || sel == ROW_LOWPASS) && (fire(pad, PAD_A) || fire(pad, PAD_START)))) change_audio(sel, 1);
+        } else if (sel <= ROW_CUSTOMRAM) {
+            if (fire(pad, PAD_LEFT) || fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) {
+                if (sel == ROW_STAMINA) cheats.infinite_stamina = !cheats.infinite_stamina;
+                else if (hooks_custom_count()) cheats.custom_ram = !cheats.custom_ram;
+                hooks_save();
+            }
         } else if (sel == ROW_CONTROLS) {
             if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) { ctl_mode = 1; ctl_sel = 0; ctl_scroll = 0; }
         } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
@@ -251,6 +272,25 @@ void menu_draw(uint32_t *ov, int w, int h) {
                                 : i == ROW_FAST ? ff
                                 : i == ROW_AUTOPAUSE ? (settings.pause_unfocused ? "ON" : "OFF")
                                 : (settings.integer_scale ? "ON" : "OFF");
+                int vw = text_w(val, 1), cx = px + 112 + 20;
+                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                text(&c, cx - vw / 2, ry, val, TXT, 1);
+            } else if (i <= ROW_WIDTH) {
+                char val[24];
+                if (i == ROW_VOLUME) snprintf(val, sizeof val, audio_cfg.volume == 0 ? "OFF" : "%d", audio_cfg.volume);
+                else if (i == ROW_INTERP) snprintf(val, sizeof val, "%s", audio_cfg.interp ? audio_interp_name(audio_cfg.interp) : "ORIGINAL");
+                else if (i == ROW_LOWPASS) snprintf(val, sizeof val, "%s", audio_lowpass_name(audio_cfg.lowpass));
+                else if (audio_cfg.width == 100) snprintf(val, sizeof val, "NORMAL");
+                else if (audio_cfg.width == 0) snprintf(val, sizeof val, "MONO");
+                else snprintf(val, sizeof val, "%d", audio_cfg.width);
+                int vw = text_w(val, 1), cx = px + 112 + 20;
+                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                text(&c, cx - vw / 2, ry, val, TXT, 1);
+            } else if (i <= ROW_CUSTOMRAM) {
+                char val[24];
+                if (i == ROW_STAMINA) snprintf(val, sizeof val, "%s", cheats.infinite_stamina ? "ON" : "OFF");
+                else if (hooks_custom_count() == 0) snprintf(val, sizeof val, "NONE IN FILE");
+                else snprintf(val, sizeof val, "%s (%d)", cheats.custom_ram ? "ON" : "OFF", hooks_custom_count());
                 int vw = text_w(val, 1), cx = px + 112 + 20;
                 if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
                 text(&c, cx - vw / 2, ry, val, TXT, 1);

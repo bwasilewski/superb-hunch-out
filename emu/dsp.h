@@ -45,6 +45,12 @@ typedef struct {
     int sample_ready;        /* set when a new stereo sample was produced this tick */
 } Dsp;
 
+/* Output options. These are front-end settings, not emulated state (they are not saved in save states). The defaults
+ * reproduce the hardware exactly. */
+enum { DSP_INTERP_GAUSS, DSP_INTERP_LINEAR, DSP_INTERP_CUBIC, DSP_INTERP_COUNT };
+extern int dsp_interp_mode;          /* DSP_INTERP_* ; DSP_INTERP_GAUSS = the real chip's Gaussian filter */
+extern unsigned dsp_voice_mute;      /* bit n set = voice n is silent */
+
 void dsp_init(Dsp *d);
 void dsp_tick(Dsp *d, uint8_t *ram);
 uint8_t dsp_read(const Dsp *d, uint8_t addr);
