@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/filter.o $(OBJ)/rewind.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -43,6 +43,9 @@ $(OBJ)/filter.o: filter.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/rewind.o: rewind.c rewind.h
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/png.o: png.c png.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/runtime.o: runtime.c

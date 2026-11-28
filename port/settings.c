@@ -5,7 +5,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-Settings settings = { FILTER_SHARP, 1, 0, 20 };
+Settings settings = { FILTER_SHARP, 1, 0, 20, 4, 0 };
 static char cfg_file[1024];
 
 static const char *names[FILTER_COUNT] = { "nearest", "smooth", "sharp", "scanlines", "crt" };
@@ -54,6 +54,11 @@ void settings_init(const char *path) {
         } else if (!strcmp(key, "rewind")) {
             char *end; long v = strtol(val, &end, 10);
             if (end == val || *end || v < 0 || v > 120) fprintf(stderr, "%s:%d: rewind must be 0-120 seconds\n", cfg_file, ln); else settings.rewind = (int)v;
+        } else if (!strcmp(key, "fast_forward")) {
+            char *end; long v = strtol(val, &end, 10);
+            if (end == val || *end || (v != 2 && v != 4 && v != 8)) fprintf(stderr, "%s:%d: fast_forward must be 2, 4 or 8\n", cfg_file, ln); else settings.fast_forward = (int)v;
+        } else if (!strcmp(key, "pause_unfocused")) {
+            if (!parse_bool(val, &settings.pause_unfocused)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln);
         } else if (!strcmp(key, "integer_scale")) {
             if (!parse_bool(val, &settings.integer_scale)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln);
         }
@@ -76,7 +81,9 @@ void settings_save(void) {
     fprintf(f, "# Video settings (also changeable in the F1 menu).\n"
                "# filter: nearest | smooth | sharp | scanlines | crt\n"
                "# rewind: seconds of history to keep (0 = off)\n"
-               "filter = %s\nwidescreen = %s\ninteger_scale = %s\nrewind = %d\n",
-            filter_name(settings.filter), settings.widescreen ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind);
+               "# fast_forward: speed while the button is held (2, 4 or 8)\n"
+               "filter = %s\nwidescreen = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\n",
+            filter_name(settings.filter), settings.widescreen ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind,
+            settings.fast_forward, settings.pause_unfocused ? "on" : "off");
     fclose(f);
 }

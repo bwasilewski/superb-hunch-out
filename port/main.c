@@ -4,7 +4,7 @@
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
  *        (remappable: see input.h and --dump-input-config)
- *        F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        1-9 = save-state slot, F12 = screenshot, F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -17,6 +17,10 @@
 #include "settings.h"
 #include "filter.h"
 #include "rewind.h"
+#include "png.h"
+#include <stdarg.h>
+#include <time.h>
+#include <sys/stat.h>
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -118,6 +122,40 @@ static void redraw_last_frame(void) {
     snes.audio_n = 0;
 }
 
+/* On-screen messages: a short banner in the corner for a moment after a hotkey. */
+static char toast_text[40];
+static Uint32 toast_until;
+static void toast(const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    vsnprintf(toast_text, sizeof toast_text, fmt, ap);
+    va_end(ap);
+    toast_until = SDL_GetTicks() + 1600;
+}
+
+/* Save-state slots 1-9: slot 1 is <rom>.state (as before), slot N is <rom>.N.state. */
+static void slot_path(char *out, size_t n, const char *rom, int slot) {
+    char ext[16];
+    if (slot == 1) snprintf(ext, sizeof ext, ".state"); else snprintf(ext, sizeof ext, ".%d.state", slot);
+    sidecar(out, n, rom, ext);
+}
+
+/* Screenshot of the current picture (native pixels, widescreen included) in ~/Pictures/spo, else ./screenshots. */
+static void take_screenshot(void) {
+    char dir[1100], path[1200];
+    const char *home = getenv("HOME");
+    char pics[1024]; snprintf(pics, sizeof pics, "%s/Pictures", home ? home : ".");
+    struct stat st;
+    if (home && stat(pics, &st) == 0 && S_ISDIR(st.st_mode)) snprintf(dir, sizeof dir, "%s/spo", pics);
+    else snprintf(dir, sizeof dir, "screenshots");
+    mkdir(dir, 0755);
+    time_t t = time(NULL); struct tm *tm = localtime(&t);
+    char stamp[32]; strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", tm);
+    snprintf(path, sizeof path, "%s/spo-%s.png", dir, stamp);
+    if (png_write(path, fb, W, H)) { toast("SHOT SAVED"); printf("screenshot: %s\n", path); }
+    else toast("SHOT FAILED");
+    fflush(stdout);
+}
+
 /* One rewind step (2 frames back): restore that machine state and run a frame so the picture shows it. */
 static Snes rwbuf;
 static int rewind_back(int frames) {
@@ -149,7 +187,7 @@ static int state_load(const char *path) {
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
     int list_pads = 0, test_input = 0;
-    const char *menu_shot = NULL, *menu_keys = "";
+    const char *menu_shot = NULL, *menu_keys = "", *banner_shot = NULL, *banner_text = "";
     const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
     int vsync = 0, interp = 0, nosound = 0; long frames = -1;
@@ -192,6 +230,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--list-colors")) { colors_list_presets(); return 0; }
         else if (!strcmp(argv[i], "--menu-shot") && i + 1 < argc) menu_shot = argv[++i];     /* headless: open the menu, press MENU_KEYS, save a screenshot */
         else if (!strcmp(argv[i], "--menu-keys") && i + 1 < argc) menu_keys = argv[++i];    /* e.g. "drra" = Down Right Right A (u d l r a b y) */
+        else if (!strcmp(argv[i], "--banner-shot") && i + 2 < argc) { banner_shot = argv[++i]; banner_text = argv[++i]; }   /* headless: draw a toast banner over the frame */
         else if (!strcmp(argv[i], "--list-pads")) list_pads = 1;
         else if (!strcmp(argv[i], "--test-input")) test_input = 1;
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
@@ -253,8 +292,9 @@ int main(int argc, char **argv) {
     last_w = W;
 
     char srm[1024], st[1024];
+    int slot = 1;
     sidecar(srm, sizeof srm, rom_path, ".srm");
-    sidecar(st, sizeof st, rom_path, ".state");
+    slot_path(st, sizeof st, rom_path, slot);
     snes_init(&snes, rom, rom_size);
     snes.fb = fb;
     if (!interp) { recomp_init(); snes.step = recomp_step; }
@@ -272,7 +312,7 @@ int main(int argc, char **argv) {
     input_init(input_cfg);
     colors_init(colors_cfg, gloves_arg, shorts_arg);
 
-    int running = 1, paused = 0, fast = 0, muted = nosound;
+    int running = 1, paused = 0, fast = 0, muted = nosound, unfocused = 0;
     SDL_AudioDeviceID adev = 0;
     if (!nosound) {
         SDL_AudioSpec want, have;
@@ -293,23 +333,36 @@ int main(int argc, char **argv) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
+            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) unfocused = 1;
+            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) unfocused = 0;
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 if (menu_capturing() && e.key.keysym.sym != SDLK_ESCAPE) continue;    /* the key is for the controls screen */
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: if (menu_active()) esc_pressed = 1; else running = 0; break;
-                case SDLK_p: paused = !paused; break;
-                case SDLK_F6: colors_cycle(0, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* gloves colour */
-                case SDLK_F7: colors_cycle(1, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* shorts colour */
+                case SDLK_p: paused = !paused; toast(paused ? "PAUSED" : "RESUMED"); break;
+                case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5:
+                case SDLK_6: case SDLK_7: case SDLK_8: case SDLK_9: {                       /* choose a save-state slot */
+                    slot = e.key.keysym.sym - SDLK_0;
+                    slot_path(st, sizeof st, rom_path, slot);
+                    struct stat ss;
+                    if (stat(st, &ss) == 0) { char tb[24]; strftime(tb, sizeof tb, "%H:%M", localtime(&ss.st_mtime)); toast("SLOT %d  %s", slot, tb); }
+                    else toast("SLOT %d  EMPTY", slot);
+                    break;
+                }
+                case SDLK_F12: take_screenshot(); break;
+                case SDLK_F6: colors_cycle(0, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); toast("GLOVES: %s", colors_describe(0)); break;   /* gloves colour */
+                case SDLK_F7: colors_cycle(1, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); toast("SHORTS: %s", colors_describe(1)); break;   /* shorts colour */
                 case SDLK_F10:                                  /* widescreen on/off */
                     settings.widescreen = !settings.widescreen; settings_save(); apply_video(); if (paused || menu_active()) redraw_last_frame();
+                    toast(settings.widescreen ? "WIDESCREEN ON" : "WIDESCREEN OFF");
                     break;
                 case SDLK_F3:                                   /* next picture filter */
                     settings.filter = (settings.filter + 1) % FILTER_COUNT; settings_save(); apply_video();
-                    printf("filter: %s\n", filter_name(settings.filter)); fflush(stdout);
+                    toast("FILTER: %s", filter_name(settings.filter));
                     break;
-                case SDLK_m: muted = !muted; break;
-                case SDLK_F5: state_save(st); break;
-                case SDLK_F9: state_load(st); break;
+                case SDLK_m: muted = !muted; toast(muted ? "MUTED" : "SOUND ON"); break;
+                case SDLK_F5: state_save(st); toast("SAVED SLOT %d", slot); break;
+                case SDLK_F9: if (state_load(st)) toast("LOADED SLOT %d", slot); else toast("SLOT %d EMPTY", slot); break;
                 case SDLK_F11:
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -318,7 +371,8 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        fast = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB];
+        fast = input_fast_held();
+        int idle = paused || (settings.pause_unfocused && unfocused);      /* nothing runs while idle */
         int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1];   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
         if (mh && !menu_prev && !menu_capturing()) {
             if (menu_active()) menu_close(); else { menu_open(); if (adev) SDL_ClearQueuedAudio(adev); }
@@ -329,13 +383,13 @@ int main(int argc, char **argv) {
             int mc = menu_update(input_poll(), esc_pressed);
             if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */
             if (mc & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }   /* a new width needs the frame drawn again */
-        } else if (!paused && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
+        } else if (!idle && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
             rewinding = rewind_back(2);                 /* hold to run backwards, 2x real time */
             if (adev) SDL_ClearQueuedAudio(adev);
             fps_frames++;
-        } else if (!paused) {
+        } else if (!idle) {
             snes.joy[0] = input_poll();
-            int runs = fast ? 4 : 1;
+            int runs = fast ? settings.fast_forward : 1;
             while (runs--) {
                 snapshot();
                 rewind_record(&snap);
@@ -352,12 +406,13 @@ int main(int argc, char **argv) {
         present_picture();
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
-        if (menu_active() || rewinding) {
+        int show_toast = !menu_active() && !rewinding && SDL_GetTicks() < toast_until;
+        if (menu_active() || rewinding || show_toast) {
             if (menu_active()) menu_draw(ovl, W, H);
-            else {
+            else if (rewinding) {
                 char b[32]; snprintf(b, sizeof b, "<< REWIND %d.%d", rewind_frames_available() / 60, rewind_frames_available() % 60 * 10 / 60);
                 menu_draw_banner(ovl, W, H, b);
-            }
+            } else menu_draw_banner(ovl, W, H, toast_text);
             SDL_UpdateTexture(otex, NULL, ovl, W * 4);
             SDL_RenderCopy(ren, otex, NULL, NULL);
         }
@@ -366,7 +421,7 @@ int main(int argc, char **argv) {
         uint64_t now = SDL_GetPerformanceCounter();
         if ((now - report) >= freq) {
             char title[128];
-            snprintf(title, sizeof title, "Super Punch-Out!! (native) - %.1f fps%s", (double)fps_frames * freq / (now - report), paused ? " [paused]" : "");
+            snprintf(title, sizeof title, "Super Punch-Out!! (native) - %.1f fps%s", (double)fps_frames * freq / (now - report), idle ? " [paused]" : "");
             SDL_SetWindowTitle(win, title);
             report = now; fps_frames = 0;
         }
@@ -379,6 +434,12 @@ int main(int argc, char **argv) {
                 while ((double)SDL_GetPerformanceCounter() < next) {}
             } else if ((double)now - next > 0.1 * freq) next = (double)now;   /* fell behind: resync */
         } else next = (double)SDL_GetPerformanceCounter();
+    }
+    if (banner_shot) {
+        menu_draw_banner(ovl, W, H, banner_text);
+        menu_composite(fb, ovl, W * H);
+        SDL_Surface *bs = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+        SDL_SaveBMP(bs, banner_shot); SDL_FreeSurface(bs);
     }
     if (menu_shot) {                                    /* scripted menu run for headless tests */
         menu_open();

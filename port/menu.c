@@ -11,14 +11,17 @@
 enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "CONTROLS", "RESET COLORS", "CLOSE" };
+enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "CONTROLS", "RESET COLORS", "CLOSE" };
+#define MAIN_VISIBLE 9
+static int main_scroll;
 static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of history */
 #define ROW_H 17
 
 /* controls screen: 0 = not shown, 1 = list of buttons, 2 = listening for the new key / pad button */
 static int ctl_mode, ctl_sel, ctl_scroll, ctl_add;
 #define CTL_VISIBLE 9
+static const int fast_choices[] = { 2, 4, 8 };
 static int ctl_rows(void) { return input_button_count() + 2; }      /* the buttons, then RESET and BACK */
 
 static int is_open, sel, custom_mode, custom_which, chan;
@@ -27,7 +30,7 @@ static int entry_preset, entry_rgb;                /* what to restore if the cus
 static uint16_t prev_pad;
 static int hold_bit, hold_frames;
 
-void menu_open(void) { is_open = 1; sel = 0; custom_mode = 0; ctl_mode = 0; prev_pad = 0xFFFF; hold_bit = 0; }
+void menu_open(void) { is_open = 1; sel = 0; main_scroll = 0; custom_mode = 0; ctl_mode = 0; prev_pad = 0xFFFF; hold_bit = 0; }
 void menu_close(void) { is_open = 0; custom_mode = 0; ctl_mode = 0; }
 int menu_capturing(void) { return is_open && ctl_mode == 2; }
 int menu_active(void) { return is_open; }
@@ -71,6 +74,14 @@ static int change_video(int row, int dir) {
         for (int i = 0; i < n; i++) if (rewind_choices[i] <= settings.rewind) cur = i;     /* nearest choice at or below the saved value */
         settings.rewind = rewind_choices[(cur + dir + n) % n];
     }
+    else if (row == ROW_FAST) {
+        int n = 3, cur = 1;
+        for (int i = 0; i < n; i++) if (fast_choices[i] == settings.fast_forward) cur = i;
+        settings.fast_forward = fast_choices[(cur + dir + n) % n];
+        settings_save();
+        return 0;
+    }
+    else if (row == ROW_AUTOPAUSE) { settings.pause_unfocused = !settings.pause_unfocused; settings_save(); return 0; }
     else settings.integer_scale = !settings.integer_scale;
     settings_save();
     return MENU_VIDEO_CHANGED;
@@ -115,11 +126,13 @@ int menu_update(uint16_t pad, int esc) {
     } else {
         if (fire(pad, PAD_UP)) sel = (sel + ROWS - 1) % ROWS;
         if (fire(pad, PAD_DOWN)) sel = (sel + 1) % ROWS;
+        if (sel < main_scroll) main_scroll = sel;
+        if (sel >= main_scroll + MAIN_VISIBLE) main_scroll = sel - MAIN_VISIBLE + 1;
         if (sel <= ROW_SHORTS) {
             if (fire(pad, PAD_LEFT)) { cycle_preset(sel, -1); changed = MENU_COLORS_CHANGED; }
             if (fire(pad, PAD_RIGHT)) { cycle_preset(sel, 1); changed = MENU_COLORS_CHANGED; }
             if (fire(pad, PAD_A) || fire(pad, PAD_START)) enter_custom(sel);
-        } else if (sel <= ROW_REWIND) {
+        } else if (sel <= ROW_AUTOPAUSE) {
             if (fire(pad, PAD_LEFT)) changed = change_video(sel, -1);
             if (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) changed |= change_video(sel, 1);
         } else if (sel == ROW_CONTROLS) {
@@ -214,8 +227,9 @@ void menu_draw(uint32_t *ov, int w, int h) {
     text(&c, px + (pw - text_w("OPTIONS", 2)) / 2, py + 9, "OPTIONS", GOLD, 2);
 
     if (!custom_mode) {
-        for (int i = 0; i < ROWS; i++) {
-            int ry = py + 30 + i * ROW_H;
+        for (int k = 0; k < MAIN_VISIBLE && main_scroll + k < ROWS; k++) {
+            int i = main_scroll + k;
+            int ry = py + 30 + k * ROW_H;
             if (i == sel) rect(&c, px + 6, ry - 3, pw - 12, 15, SELBG);
             text(&c, px + 14, ry, row_label[i], i == sel ? TXT : DIM, 1);
             if (i <= ROW_SHORTS) {
@@ -228,17 +242,22 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
                 text(&c, cx - vw / 2, ry, val, TXT, 1);
                 ramp(&c, px + pw - 14 - 51, ry - 2, i);
-            } else if (i <= ROW_REWIND) {
-                char rw[16]; snprintf(rw, sizeof rw, settings.rewind ? "%d SEC" : "OFF", settings.rewind);
+            } else if (i <= ROW_AUTOPAUSE) {
+                char rw[16], ff[8]; snprintf(rw, sizeof rw, settings.rewind ? "%d SEC" : "OFF", settings.rewind);
+                snprintf(ff, sizeof ff, "%dX", settings.fast_forward);
                 const char *val = i == ROW_FILTER ? filter_name(settings.filter)
                                 : i == ROW_WIDE ? (settings.widescreen ? "ON" : "OFF")
                                 : i == ROW_REWIND ? rw
+                                : i == ROW_FAST ? ff
+                                : i == ROW_AUTOPAUSE ? (settings.pause_unfocused ? "ON" : "OFF")
                                 : (settings.integer_scale ? "ON" : "OFF");
                 int vw = text_w(val, 1), cx = px + 112 + 20;
                 if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
                 text(&c, cx - vw / 2, ry, val, TXT, 1);
             }
         }
+        if (main_scroll > 0) text(&c, px + pw - 20, py + 30, "[", GOLD, 1);
+        if (main_scroll + MAIN_VISIBLE < ROWS) text(&c, px + pw - 20, py + 30 + MAIN_VISIBLE * ROW_H - 4, "]", GOLD, 1);
         text(&c, px + 10, py + ph - 16, sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: CLOSE" : sel == ROW_CONTROLS ? "A: OPEN   B: CLOSE" : sel >= ROW_RESET ? "A: SELECT   B: CLOSE" : "</>: CHANGE   B: CLOSE", DIM, 1);
     } else {
         char t[48]; snprintf(t, sizeof t, "CUSTOM %s", custom_which ? "SHORTS" : "GLOVES");
