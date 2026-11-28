@@ -1,0 +1,7 @@
+baserom/*.sfc
+baserom/*.smc
+build/
+tools/cc65/
+extracted/
+*.sfc
+*.smc
