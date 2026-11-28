@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--hash") && i + 1 < argc) hash_every = atol(argv[++i]);
         else if (!strcmp(argv[i], "--recomp")) use_recomp = true;
         else if (!strcmp(argv[i], "--wide") && i + 1 < argc) ppu_wide_extra = atoi(argv[++i]);   /* extra columns per side */
-        else if (!strcmp(argv[i], "--wide-fill") && i + 1 < argc) { ++i; ppu_wide_fill = !strcmp(argv[i], "mirror") ? WIDE_MIRROR : !strcmp(argv[i], "edge") ? WIDE_EDGE : !strcmp(argv[i], "wrap") ? WIDE_WRAP : WIDE_CLIP; }
+        else if (!strcmp(argv[i], "--wide-fill") && i + 1 < argc) { ++i; ppu_wide_fill = !strcmp(argv[i], "mirror") ? WIDE_MIRROR : !strcmp(argv[i], "edge") ? WIDE_EDGE : !strcmp(argv[i], "wrap") ? WIDE_WRAP : !strcmp(argv[i], "clip") ? WIDE_CLIP : WIDE_PAN; }
         else if (!strcmp(argv[i], "--savestate") && i + 2 < argc) { savest_frame = atol(argv[++i]); savest_path = argv[++i]; }   /* port-format .state at FRAME */
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
     }

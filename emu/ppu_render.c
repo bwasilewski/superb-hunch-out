@@ -10,10 +10,11 @@
 int ppu_wide_extra = 0;
 /* What a background shows outside the original 256 columns. The tilemaps wrap there, which would
    repeat the HUD and title logo, so layers are clipped, except BG2, the backdrop artwork. BG2 shows
-   its real tilemap where that has art (the ring is a 512-pixel panorama) and otherwise follows
-   ppu_wide_fill: WIDE_MIRROR reflects the edge columns, fading to dark; WIDE_EDGE repeats the edge
-   pixel; WIDE_WRAP uses the wrapped tilemap only; WIDE_CLIP leaves it empty. */
-int ppu_wide_fill = WIDE_MIRROR;
+   its real tilemap (the ring is a 512-pixel panorama; menus are a tiling pattern). ppu_wide_fill says
+   what happens at the ends of artwork that has them: WIDE_PAN (default) slides the backdrop so the
+   wide view stays inside the artwork; WIDE_MIRROR reflects the edge columns, fading to dark;
+   WIDE_EDGE repeats the edge pixel; WIDE_WRAP uses the wrapped tilemap only; WIDE_CLIP leaves it empty. */
+int ppu_wide_fill = WIDE_PAN;
 #define MAXE 128
 #define MAXW (256 + 2 * MAXE)
 
@@ -77,22 +78,71 @@ static int bg_fetch(const Ppu *p, int n, int bpp, int xpos, int ypos, int *prio_
     return (bpp == 8 ? c : pal_base + pal * (1 << bpp) + c) & 0xFF;
 }
 
+/* Horizontal extent (in pixels) of the artwork in a background's tilemap: the first and last columns
+   holding any tile. Returns 0 if the map is filled edge to edge (a tiling pattern that should just
+   wrap), else 1 with [*lo, *hi] set and *map_w the map's width in pixels. */
+static int bg_art_extent_scan(const Ppu *p, int n, int bpp, int *lo, int *hi, int *map_w) {
+    int tsz = ((p->bgmode >> (4 + n)) & 1) ? 16 : 8;
+    uint32_t map_base = ((p->bgsc[n] >> 2) & 0x3F) * 0x800;
+    int scx = p->bgsc[n] & 1, scy = (p->bgsc[n] >> 1) & 1;
+    int cols = 32 * (1 + scx), rows = 32 * (1 + scy), first = -1, last = -1;
+    for (int tx = 0; tx < cols; tx++) {
+        int any = 0;
+        for (int ty = 0; ty < rows && !any; ty++) {
+            uint32_t screen = 0;
+            if (scx && (tx & 32)) screen += 0x800;
+            if (scy && (ty & 32)) screen += scx ? 0x1000 : 0x800;
+            uint32_t ma = (map_base + screen + ((ty & 31) * 32 + (tx & 31)) * 2) & 0xFFFF;
+            uint16_t e = p->vram[ma] | (p->vram[(ma + 1) & 0xFFFF] << 8);
+            int tile = e & 0x3FF;
+            uint32_t chr = (n < 2 ? ((p->bgnba[0] >> (4 * (n & 1))) & 0xF) : ((p->bgnba[1] >> (4 * (n & 1))) & 0xF)) * 0x2000;
+            for (int sub = 0; sub < (tsz == 16 ? 4 : 1) && !any; sub++) {      /* a tile is blank if all its pixel data is zero */
+                uint32_t ta = (chr + (uint32_t)((tile + (sub & 1) + (sub >> 1) * 16) & 0x3FF) * (bpp * 8)) & 0xFFFF;
+                for (int b = 0; b < bpp * 8; b++) if (p->vram[(ta + b) & 0xFFFF]) { any = 1; break; }
+            }
+        }
+        if (any) { if (first < 0) first = tx; last = tx; }
+    }
+    *map_w = cols * tsz;
+    if (first < 0 || (first == 0 && last == cols - 1)) return 0;
+    *lo = first * tsz; *hi = (last + 1) * tsz - 1;
+    return 1;
+}
+
+/* Widescreen scroll for a backdrop that has real edges (the ring panorama): keep the wide view
+   inside the artwork by sliding the backdrop, instead of showing past its ends. Only done when the
+   original 256-pixel view is itself inside the artwork. */
+static int pan_hofs(const Ppu *p, int n, int bpp, int y, int ex) {
+    static int lo, hi, mw, full = 1, have;
+    if (y == 0 || !have) { full = !bg_art_extent_scan(p, n, bpp, &lo, &hi, &mw); have = 1; }   /* once per frame */
+    if (full) return p->hofs[n];
+    int h = p->hofs[n] % mw;
+    if (h < lo || h + 255 > hi) return p->hofs[n];               /* the game's own view already hits an end */
+    int nh = h;
+    if (h - ex < lo) nh = lo + ex;
+    if (nh + 255 + ex > hi) nh = hi - 255 - ex;
+    if (nh - ex < lo) nh = (lo + hi) / 2 - 127;                   /* artwork narrower than the wide view: centre it */
+    return nh;
+}
+
 static void bg_line(const Ppu *p, int n, int bpp, int y, Pix *out0, Pix *out1, int ex) {
     /* out0[x]/out1[x]: pixel for tile priority 0 / 1. */
     int ypos = (y + p->vofs[n]) & 0x3FF;
     int fill = n == 1 ? ppu_wide_fill : WIDE_CLIP;
+    int hofs = p->hofs[n];
+    if (ex && fill == WIDE_PAN) hofs = pan_hofs(p, n, bpp, y, ex);
     for (int x = 0; x < 256 + 2 * ex; x++) {
         int sx = x - ex, prio, dim = 255;
         int idx = -1;
-        if (sx >= 0 && sx <= 255) idx = bg_fetch(p, n, bpp, sx + p->hofs[n], ypos, &prio);
+        if (sx >= 0 && sx <= 255) idx = bg_fetch(p, n, bpp, sx + hofs, ypos, &prio);
         else if (fill != WIDE_CLIP) {
             /* outside the original picture: the real tilemap if it has art there (BG2 is a 512-pixel
                panorama), else a mirror of the edge columns fading to dark */
-            idx = bg_fetch(p, n, bpp, sx + p->hofs[n], ypos, &prio);
-            if (idx < 0 && fill != WIDE_WRAP) {
+            idx = bg_fetch(p, n, bpp, sx + hofs, ypos, &prio);
+            if (idx < 0 && fill != WIDE_WRAP && fill != WIDE_PAN) {
                 int d = sx < 0 ? -1 - sx : sx - 256;
                 int msx = fill == WIDE_MIRROR ? (sx < 0 ? -1 - sx : 511 - sx) : (sx < 0 ? 0 : 255);
-                idx = bg_fetch(p, n, bpp, msx + p->hofs[n], ypos, &prio);
+                idx = bg_fetch(p, n, bpp, msx + hofs, ypos, &prio);
                 dim = 255 - d * 215 / (ex ? ex : 1);          /* fades to ~15% at the outer edge */
             }
         }

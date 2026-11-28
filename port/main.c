@@ -149,13 +149,13 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "--wide-fill") && i + 1 < argc) {
             const char *v = argv[++i];
-            ppu_wide_fill = !strcmp(v, "mirror") ? WIDE_MIRROR : !strcmp(v, "edge") ? WIDE_EDGE : !strcmp(v, "wrap") ? WIDE_WRAP : WIDE_CLIP;
+            ppu_wide_fill = !strcmp(v, "mirror") ? WIDE_MIRROR : !strcmp(v, "edge") ? WIDE_EDGE : !strcmp(v, "wrap") ? WIDE_WRAP : !strcmp(v, "clip") ? WIDE_CLIP : WIDE_PAN;
         }
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
         else if (!strcmp(argv[i], "--state") && i + 1 < argc) load_st = argv[++i];
         else if (argv[i][0] != '-') rom_path = argv[i];
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */

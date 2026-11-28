@@ -30,7 +30,7 @@ uint8_t ppu_read(Ppu *p, uint16_t reg, uint8_t open_bus);
 /* Extra columns rendered on each side of the 256-pixel picture (0 = original). A line is then
    ppu_line_width() pixels wide. Set before running frames; the output buffer must hold that width. */
 extern int ppu_wide_extra;
-enum { WIDE_CLIP, WIDE_MIRROR, WIDE_EDGE, WIDE_WRAP };
+enum { WIDE_CLIP, WIDE_MIRROR, WIDE_EDGE, WIDE_WRAP, WIDE_PAN };
 extern int ppu_wide_fill;      /* how BG2 fills the extra columns */
 #define PPU_MAX_EXTRA 128
 static inline int ppu_line_width(void) {
