@@ -7,3 +7,4 @@ extracted/
 *.smc
 __pycache__/
 *.pyc
+port/gen/

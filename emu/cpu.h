@@ -27,3 +27,5 @@ void cpu_reset(Cpu *c);
 int cpu_step(Cpu *c);
 void cpu_nmi(Cpu *c);
 void cpu_irq(Cpu *c);   /* honours the I flag */
+/* BRK (cop=0) / COP (cop=1) entry; PB:PC must already point past the 2-byte instruction. */
+void cpu_software_int(Cpu *c, int cop);

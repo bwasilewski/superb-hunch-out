@@ -16,7 +16,7 @@ clean:
 test: $(BUILD)/cpu_sst
 	@[ -d $(BUILD)/sst ] || python3 -I ../tools/fetch_sst.py $(BUILD)/sst
 	$(BUILD)/cpu_sst $(BUILD)/sst/*.txt
-$(BUILD)/cpu_sst: tests/cpu_sst.c cpu.c cpu.h optable.h
+$(BUILD)/cpu_sst: tests/cpu_sst.c cpu.c cpu.h cpu_ops.h optable.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ tests/cpu_sst.c cpu.c
 .PHONY: test

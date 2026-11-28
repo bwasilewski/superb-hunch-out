@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "snes.h"
+#ifdef USE_RECOMP
+#include "../port/runtime.h"
+#endif
 
 #define HT_BITS 20
 typedef struct { uint32_t addr; uint8_t b[4]; uint8_t mx; uint8_t used; } Rec;
@@ -36,7 +39,9 @@ static void on_insn(Cpu *c, uint32_t addr, uint8_t op) {
     }
     uint8_t b[4];
     Snes *s = c->ctx;
+    uint8_t saved_mdr = s->mdr;                       /* tracing must not disturb open bus */
     for (int i = 0; i < 4; i++) b[i] = snes_read(s, addr + i);
+    s->mdr = saved_mdr;
     uint32_t h = (addr * 2654435761u) ^ ((b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) * 40503u) ^ mx;
     h &= (1u << HT_BITS) - 1;
     for (;;) {
@@ -86,6 +91,28 @@ static void write_png(const char *path, const uint32_t *fb, int w, int h, int sc
     uint8_t ih[13] = { W >> 24, W >> 16, W >> 8, W, H >> 24, H >> 16, H >> 8, H, 8, 2, 0, 0, 0 };
     png_chunk(f, "IHDR", ih, 13); png_chunk(f, "IDAT", z, q - z); png_chunk(f, "IEND", NULL, 0);
     fclose(f); free(img); free(z);
+}
+
+static uint64_t fnv(uint64_t h, const void *p, size_t n) {
+    const uint8_t *b = p; while (n--) { h ^= *b++; h *= 1099511628211ull; } return h;
+}
+static uint64_t state_hash(const Snes *s) {
+    uint64_t h = 1469598103934665603ull;
+    h = fnv(h, s->wram, sizeof s->wram); h = fnv(h, s->sram, sizeof s->sram);
+    h = fnv(h, s->ppu.vram, sizeof s->ppu.vram); h = fnv(h, s->ppu.oam, sizeof s->ppu.oam);
+    h = fnv(h, s->ppu.cgram, sizeof s->ppu.cgram);
+    return h;
+}
+
+static uint32_t g_watch = 0xFFFFFFFF;
+static void on_write_watch(Snes *s, uint32_t a, uint8_t v) {
+    if ((a & 0xFFFFFF) == g_watch || ((a & 0xFFFF) == (g_watch & 0xFFFF) && (a >> 16) == 0))
+        fprintf(stderr, "frame %llu pc=%02X:%04X write %06X <- %02X\n", (unsigned long long)s->frame, s->cpu.pb, s->cpu.pc, a, v);
+}
+
+static void on_insn_print(Cpu *c, uint32_t addr, uint8_t op) {
+    Snes *s = c->ctx;
+    printf("%06X op=%02X a=%04X x=%04X y=%04X s=%04X p=%02X mdr=%02X sl=%d ls=%llu cyc=%llu\n", addr, op, c->a, c->x, c->y, c->s, c->p, s->mdr, s->scanline, (unsigned long long)s->line_start, (unsigned long long)c->cycles);
 }
 
 static uint32_t rng = 1;
@@ -141,13 +168,19 @@ static void dump(const char *path) {
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s ROM OUT [--frames N] [--fuzz SEED] [--explore ITERS SEED] [--verbose]\n", argv[0]); return 1; }
-    long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false;
+    bool use_recomp = false; uint32_t watch_addr = 0xFFFFFFFF; long itrace = -1; long regs_from = -1, regs_to = -1; long hash_every = 0, dump_frame = -1; const char *dump_path = NULL; long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) { fuzz = true; rng = atoi(argv[++i]) | 1; }
         else if (!strcmp(argv[i], "--explore") && i + 2 < argc) { iters = atol(argv[++i]); rng = atoi(argv[++i]) | 1; }
         else if (!strcmp(argv[i], "--shot") && i + 2 < argc) { shot_frame = atol(argv[++i]); shot_path = argv[++i]; }
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) input_spec = argv[++i];
+        else if (!strcmp(argv[i], "--dump") && i + 2 < argc) { dump_frame = atol(argv[++i]); dump_path = argv[++i]; }
+        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watch_addr = strtoul(argv[++i], NULL, 16);
+        else if (!strcmp(argv[i], "--regs") && i + 2 < argc) { regs_from = atol(argv[++i]); regs_to = atol(argv[++i]); }
+        else if (!strcmp(argv[i], "--itrace") && i + 1 < argc) itrace = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--hash") && i + 1 < argc) hash_every = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--recomp")) use_recomp = true;
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -162,6 +195,12 @@ int main(int argc, char **argv) {
     seen_rom = calloc(n, 1);
     snes_init(&snes, rom, n);
     snes.cpu.on_insn = on_insn;
+    if (watch_addr != 0xFFFFFFFF) { g_watch = watch_addr; snes.on_write = on_write_watch; }
+#ifdef USE_RECOMP
+    if (use_recomp) { recomp_init(); snes.step = recomp_step; snes.cpu.on_insn = NULL; }
+#else
+    if (use_recomp) { fprintf(stderr, "built without recompiler support\n"); return 1; }
+#endif
     static uint32_t fbuf[256 * 224];
     if (shot_path) snes.fb = fbuf;
 
@@ -218,8 +257,24 @@ int main(int argc, char **argv) {
                 }
                 snes.joy[0] = m;
             }
-            if (fuzz) { static uint16_t pad; static long hold; if (hold-- <= 0) { pad = random_pad(); hold = 1 + rnd() % 20; } snes.joy[0] = pad; }
+            if (fuzz) { static uint16_t pad; static long hold; if (hold-- <= 0) { pad = random_pad(); hold = 1 + rnd() % 20; } snes.joy[0] |= pad; }
+            if (fr == itrace) { snes.cpu.on_insn = on_insn_print;
+#ifdef USE_RECOMP
+                recomp_trace = use_recomp;
+#endif
+            }
             snes_run_frame(&snes);
+            if (fr == itrace) {
+                snes.cpu.on_insn = NULL;
+#ifdef USE_RECOMP
+                recomp_trace = 0;
+#endif
+            }
+            if (fr >= regs_from && fr <= regs_to)
+                printf("f%ld pc=%02X:%04X a=%04X x=%04X y=%04X s=%04X d=%04X db=%02X p=%02X e=%d cyc=%llu\n", fr, snes.cpu.pb, snes.cpu.pc,
+                       snes.cpu.a, snes.cpu.x, snes.cpu.y, snes.cpu.s, snes.cpu.d, snes.cpu.db, snes.cpu.p, snes.cpu.e, (unsigned long long)snes.cpu.cycles);
+            if (hash_every && fr % hash_every == 0) printf("%ld %016llx\n", fr, (unsigned long long)state_hash(&snes));
+            if (dump_path && fr == dump_frame) { FILE *d = fopen(dump_path, "wb"); fwrite(snes.wram, 1, sizeof snes.wram, d); fwrite(snes.ppu.vram, 1, 0x10000, d); fclose(d); }
             if (shot_path && fr == shot_frame) write_png(shot_path, fbuf, 256, 224, 2);
             if (verbose && fr % 60 == 0)
                 fprintf(stderr, "frame %ld pc=%02X:%04X a=%04X e=%d p=%02X nmitimen=%02X apu=%d "
@@ -242,6 +297,9 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 8; i++) fprintf(stderr, " %d:%u", i, p->mode_writes[i]);
         fprintf(stderr, "\n");
     }
+#ifdef USE_RECOMP
+    if (use_recomp) fprintf(stderr, "recomp: blocks=%llu interp_steps=%llu\n", recomp_blocks_run, recomp_interp_steps);
+#endif
     dump(argv[2]);
     return 0;
 }

@@ -93,8 +93,14 @@ static uint8_t reg_read(Snes *s, uint16_t off) {
         case 0x2134: v = prod & 0xFF; break;
         case 0x2135: v = (prod >> 8) & 0xFF; break;
         case 0x2136: v = (prod >> 16) & 0xFF; break;
+        case 0x2137: {                       /* latch H/V counters (value read is open bus) */
+            int h = (int)(s->cpu.cycles - s->line_start) * 2;
+            s->ophct = h > 339 ? 339 : h; s->opvct = s->scanline; break;
+        }
+        case 0x213C: v = s->hv_flip_h ? ((s->ophct >> 8) & 1) : (s->ophct & 0xFF); s->hv_flip_h ^= 1; break;
+        case 0x213D: v = s->hv_flip_v ? ((s->opvct >> 8) & 1) : (s->opvct & 0xFF); s->hv_flip_v ^= 1; break;
         case 0x213E: v = 0x01; break;
-        case 0x213F: v = 0x03; break;
+        case 0x213F: v = 0x03; s->hv_flip_h = s->hv_flip_v = 0; break;
         default: v = ppu_read(&s->ppu, off, s->mdr); break;
         }
     } else if (off >= 0x2140 && off < 0x2180) {
@@ -118,7 +124,7 @@ static uint8_t reg_read(Snes *s, uint16_t off) {
         v = 0;
         if (s->scanline >= VBLANK_LINE) v |= 0x80;
         if (s->scanline >= VBLANK_LINE && s->scanline < VBLANK_LINE + 3) v |= 0x01;
-        if (s->line_cycles > CYCLES_PER_LINE * 4 / 5) v |= 0x40;
+        if ((int)(s->cpu.cycles - s->line_start) > CYCLES_PER_LINE * 4 / 5) v |= 0x40;
     } else if (off == 0x4213) {
         v = 0xFF;
     } else if (off >= 0x4214 && off <= 0x4217) {
@@ -273,7 +279,6 @@ static void check_irq(Snes *s) {
 
 void snes_run_frame(Snes *s) {
     for (s->scanline = 0; s->scanline < LINES_PER_FRAME; s->scanline++) {
-        s->line_cycles = 0;
         if (s->scanline == 0) hdma_init(s);
         if (s->scanline < 224) {
             if (s->hdmaen) hdma_line(s);
@@ -285,10 +290,10 @@ void snes_run_frame(Snes *s) {
             if (s->nmitimen & 0x80) cpu_nmi(&s->cpu);
         }
         check_irq(s);
-        while (s->line_cycles < CYCLES_PER_LINE) {
-            uint64_t before = s->cpu.cycles;
-            cpu_step(&s->cpu);
-            s->line_cycles += (int)(s->cpu.cycles - before);
+        s->line_start = s->cpu.cycles;
+        while ((int)(s->cpu.cycles - s->line_start) < CYCLES_PER_LINE) {
+            s->step_budget = CYCLES_PER_LINE - (int)(s->cpu.cycles - s->line_start);
+            if (s->step) s->step(s); else cpu_step(&s->cpu);
         }
     }
     s->frame++;
