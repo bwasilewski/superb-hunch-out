@@ -29,14 +29,14 @@ static const char *pad_names[P_COUNT] = {
 
 enum { K_KEY, K_PAD, K_JOY };
 typedef struct { int kind, code; } Binding;
-#define MAXB 8
+#define MAXB 12
 static struct { Binding b[MAXB]; int n; } map[12], menu_map;
 
 static const char *default_cfg =
     "up     = key:Up,           pad:dpup,    pad:lsup,    joy:hat-up\n"
     "down   = key:Down,         pad:dpdown,  pad:lsdown,  joy:hat-down\n"
-    "left   = key:Left,         pad:dpleft,  pad:lsleft,  joy:hat-left\n"
-    "right  = key:Right,        pad:dpright, pad:lsright, joy:hat-right\n"
+    "left   = key:Left, key:Q,  pad:dpleft,  pad:lsleft,  pad:leftshoulder,  joy:hat-left,  joy:4\n"
+    "right  = key:Right, key:W, pad:dpright, pad:lsright, pad:rightshoulder, joy:hat-right, joy:5\n"
     "b      = key:Z,            pad:south,   joy:0\n"
     "a      = key:X,            pad:east,    joy:1\n"
     "y      = key:A,            pad:west,    joy:2\n"
