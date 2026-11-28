@@ -1,18 +1,38 @@
 CC ?= gcc
 CFLAGS ?= -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
 BUILD := ../build/port
+OBJ := $(BUILD)/obj
 EMU := ../emu
 GEN := $(wildcard gen/*.c)
 
-all: $(BUILD)/runner_recomp
+CORE_OBJS := $(OBJ)/emu_cpu.o $(OBJ)/emu_snes.o $(OBJ)/emu_ppu.o $(OBJ)/emu_ppu_render.o \
+             $(OBJ)/runtime.o $(patsubst gen/%.c,$(OBJ)/gen_%.o,$(GEN))
+SDL_CFLAGS := $(shell pkg-config --cflags sdl2 2>/dev/null)
+SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null)
 
-$(BUILD)/runner_recomp: $(EMU)/runner.c $(EMU)/snes.c $(EMU)/cpu.c $(EMU)/ppu.c $(EMU)/ppu_render.c runtime.c $(GEN) recomp.h runtime.h
-	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -DUSE_RECOMP -o $@ $(EMU)/runner.c $(EMU)/snes.c $(EMU)/cpu.c $(EMU)/ppu.c $(EMU)/ppu_render.c runtime.c $(GEN)
+all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-clean:
-	rm -rf $(BUILD)
-.PHONY: all clean
+$(BUILD)/spo: $(OBJ)/main.o $(CORE_OBJS)
+	$(CC) -o $@ $^ $(SDL_LIBS)
+
+$(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
+	$(CC) -o $@ $^
+
+$(OBJ)/emu_%.o: $(EMU)/%.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/runner_r.o: $(EMU)/runner.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -DUSE_RECOMP -MMD -MP -c -o $@ $<
+$(OBJ)/main.o: main.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/runtime.o: runtime.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/gen_%.o: gen/%.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 
 # differential test of every generated block against the interpreter
 $(BUILD)/block_fuzz: tests/block_fuzz.c $(EMU)/cpu.c $(GEN) recomp.h
@@ -20,4 +40,9 @@ $(BUILD)/block_fuzz: tests/block_fuzz.c $(EMU)/cpu.c $(GEN) recomp.h
 	$(CC) -O1 -Wall -Wno-unused-function -o $@ tests/block_fuzz.c $(EMU)/cpu.c $(GEN)
 fuzz: $(BUILD)/block_fuzz
 	$(BUILD)/block_fuzz ../baserom/spo_usa.sfc 40
-.PHONY: fuzz
+
+clean:
+	rm -rf $(BUILD)
+.PHONY: all clean fuzz
+
+-include $(wildcard $(OBJ)/*.d)
