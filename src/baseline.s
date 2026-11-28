@@ -1,10 +1,4 @@
-; Baseline: each ROM bank included verbatim. Replaced by real source bank by bank.
-
-.segment "BANK00"
-.incbin "baserom/spo_usa.sfc", $000000, $8000
-
-.segment "BANK01"
-.incbin "baserom/spo_usa.sfc", $008000, $8000
+; Banks not yet converted to source: included verbatim from the base ROM.
 
 .segment "BANK02"
 .incbin "baserom/spo_usa.sfc", $010000, $8000
@@ -24,9 +18,6 @@
 .segment "BANK07"
 .incbin "baserom/spo_usa.sfc", $038000, $8000
 
-.segment "BANK08"
-.incbin "baserom/spo_usa.sfc", $040000, $8000
-
 .segment "BANK09"
 .incbin "baserom/spo_usa.sfc", $048000, $8000
 
@@ -38,9 +29,6 @@
 
 .segment "BANK0C"
 .incbin "baserom/spo_usa.sfc", $060000, $8000
-
-.segment "BANK0D"
-.incbin "baserom/spo_usa.sfc", $068000, $8000
 
 .segment "BANK0E"
 .incbin "baserom/spo_usa.sfc", $070000, $8000
