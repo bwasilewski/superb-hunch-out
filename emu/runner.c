@@ -187,6 +187,7 @@ static void dump(const char *path) {
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s ROM OUT [--frames N] [--fuzz SEED] [--explore ITERS SEED] [--verbose]\n", argv[0]); return 1; }
     bool use_recomp = false; const char *wav_path = NULL; uint32_t watch_addr = 0xFFFFFFFF; long itrace = -1; long regs_from = -1, regs_to = -1; long hash_every = 0, dump_frame = -1; const char *dump_path = NULL; long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false;
+    long savest_frame = -1; const char *savest_path = NULL;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) { fuzz = true; rng = atoi(argv[++i]) | 1; }
@@ -200,6 +201,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
         else if (!strcmp(argv[i], "--hash") && i + 1 < argc) hash_every = atol(argv[++i]);
         else if (!strcmp(argv[i], "--recomp")) use_recomp = true;
+        else if (!strcmp(argv[i], "--wide") && i + 1 < argc) ppu_wide_extra = atoi(argv[++i]);   /* extra columns per side */
+        else if (!strcmp(argv[i], "--wide-fill") && i + 1 < argc) { ++i; ppu_wide_fill = !strcmp(argv[i], "mirror") ? WIDE_MIRROR : !strcmp(argv[i], "edge") ? WIDE_EDGE : !strcmp(argv[i], "wrap") ? WIDE_WRAP : WIDE_CLIP; }
+        else if (!strcmp(argv[i], "--savestate") && i + 2 < argc) { savest_frame = atol(argv[++i]); savest_path = argv[++i]; }   /* port-format .state at FRAME */
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -220,7 +224,7 @@ int main(int argc, char **argv) {
 #else
     if (use_recomp) { fprintf(stderr, "built without recompiler support\n"); return 1; }
 #endif
-    static uint32_t fbuf[256 * 224];
+    static uint32_t fbuf[(256 + 2 * PPU_MAX_EXTRA) * 224];
     if (shot_path) snes.fb = fbuf;
 
     if (iters) {
@@ -261,7 +265,7 @@ int main(int argc, char **argv) {
                 restore(corpus[i]); snes.fb = fbuf;
                 snes_run_frame(&snes); snes_run_frame(&snes);
                 char pth[512]; snprintf(pth, sizeof pth, "%s%03d.png", shot_path, i);
-                write_png(pth, fbuf, 256, 224, 1);
+                write_png(pth, fbuf, ppu_line_width(), 224, 1);
             }
         }
     } else {
@@ -296,7 +300,17 @@ int main(int argc, char **argv) {
                        snes.cpu.a, snes.cpu.x, snes.cpu.y, snes.cpu.s, snes.cpu.d, snes.cpu.db, snes.cpu.p, snes.cpu.e, (unsigned long long)snes.cpu.cycles);
             if (hash_every && fr % hash_every == 0) printf("%ld %016llx %016llx\n", fr, (unsigned long long)state_hash(&snes), (unsigned long long)audio_hash);
             if (dump_path && fr == dump_frame) { FILE *d = fopen(dump_path, "wb"); fwrite(snes.wram, 1, sizeof snes.wram, d); fwrite(snes.ppu.vram, 1, 0x10000, d); fclose(d); }
-            if (shot_path && fr == shot_frame) write_png(shot_path, fbuf, 256, 224, 2);
+            if (savest_path && fr == savest_frame) {
+                FILE *sf = fopen(savest_path, "wb"); uint32_t sz = sizeof snes;
+                fwrite("SPOSTATE", 1, 8, sf); fwrite(&sz, 4, 1, sf); fwrite(&snes, sizeof snes, 1, sf); fclose(sf);
+            }
+            if (shot_path && fr == shot_frame) write_png(shot_path, fbuf, ppu_line_width(), 224, 2);
+            if (shot_path && fr == shot_frame) {
+                const Ppu *q = &snes.ppu;
+                fprintf(stderr, "ppu f%ld: mode=%02x tm=%02x ts=%02x obsel=%02x sc=%02x,%02x,%02x,%02x nba=%02x,%02x hofs=%d,%d,%d,%d vofs=%d,%d,%d,%d\n", fr,
+                        q->bgmode, q->tm, q->ts, q->obsel, q->bgsc[0], q->bgsc[1], q->bgsc[2], q->bgsc[3], q->bgnba[0], q->bgnba[1],
+                        q->hofs[0], q->hofs[1], q->hofs[2], q->hofs[3], q->vofs[0], q->vofs[1], q->vofs[2], q->vofs[3]);
+            }
             if (verbose && fr % 60 == 0)
                 fprintf(stderr, "frame %ld pc=%02X:%04X a=%04X e=%d p=%02X nmitimen=%02X apu=%d "
                         "in=%02X%02X%02X%02X out=%02X%02X%02X%02X unique=%zu\n",

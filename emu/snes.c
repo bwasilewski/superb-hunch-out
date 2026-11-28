@@ -407,7 +407,7 @@ void snes_run_frame(Snes *s) {
         if (s->scanline == 0) hdma_init(s);
         if (s->scanline < 224) {
             if (s->hdmaen) hdma_line(s);
-            if (s->fb) ppu_render_line(&s->ppu, s->scanline, s->fb + s->scanline * 256);
+            if (s->fb) ppu_render_line(&s->ppu, s->scanline, s->fb + s->scanline * ppu_line_width());
         }
         if (s->scanline == VBLANK_LINE) {
             s->nmi_flag = true;

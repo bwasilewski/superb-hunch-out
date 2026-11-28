@@ -4,9 +4,22 @@
 #include "ppu.h"
 #include <string.h>
 
-static uint32_t rgb(uint16_t c, int bright) {
+/* Widescreen: the line is rendered over screen x = -ppu_wide_extra .. 255 + ppu_wide_extra, and
+   output pixel 0 is x = -extra. Layers wrap and sprites keep their 9-bit positions, so the extra
+   columns show whatever the game already has there. 0 = the original 256-pixel picture. */
+int ppu_wide_extra = 0;
+/* What a background shows outside the original 256 columns. The tilemaps wrap there, which would
+   repeat the HUD and title logo, so layers are clipped, except BG2, the backdrop artwork. BG2 shows
+   its real tilemap where that has art (the ring is a 512-pixel panorama) and otherwise follows
+   ppu_wide_fill: WIDE_MIRROR reflects the edge columns, fading to dark; WIDE_EDGE repeats the edge
+   pixel; WIDE_WRAP uses the wrapped tilemap only; WIDE_CLIP leaves it empty. */
+int ppu_wide_fill = WIDE_MIRROR;
+#define MAXE 128
+#define MAXW (256 + 2 * MAXE)
+
+static uint32_t rgb(uint16_t c, int bright, int dim) {
     int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
-    r = r * bright / 15; g = g * bright / 15; b = b * bright / 15;
+    r = r * bright * dim / 3825; g = g * bright * dim / 3825; b = b * bright * dim / 3825;
     return 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
 }
 
@@ -24,52 +37,72 @@ static int tile_pixel(const Ppu *p, uint32_t tile_byte_addr, int bpp, int px, in
     return v;
 }
 
-typedef struct { uint16_t color; uint8_t prio; uint8_t valid; uint8_t idx; } Pix;
+typedef struct { uint16_t color; uint8_t prio; uint8_t valid; uint8_t idx; uint8_t dim; } Pix;   /* dim: 255 = full brightness */
 
-static void bg_line(const Ppu *p, int n, int bpp, int y, Pix *out0, Pix *out1) {
-    /* out0[x]/out1[x]: pixel for tile priority 0 / 1. */
+/* One background pixel at scroll position (xpos, ypos): colour index into CGRAM (or -1 if
+   transparent), and the tile's priority bit. */
+static int bg_fetch(const Ppu *p, int n, int bpp, int xpos, int ypos, int *prio_out) {
     int big = (p->bgmode >> (4 + n)) & 1;
     int tsz = big ? 16 : 8;
     uint32_t map_base = ((p->bgsc[n] >> 2) & 0x3F) * 0x800;       /* byte address */
     int scx = p->bgsc[n] & 1, scy = (p->bgsc[n] >> 1) & 1;
     uint32_t chr_base = (n < 2 ? ((p->bgnba[0] >> (4 * (n & 1))) & 0xF)
                                : ((p->bgnba[1] >> (4 * (n & 1))) & 0xF)) * 0x2000;
-    int tile_bytes = bpp * 8;
     int mode = p->bgmode & 7;
     int pal_base = (mode == 0) ? n * 32 : 0;
+    xpos &= 0x3FF; ypos &= 0x3FF;
+    int tx = xpos / tsz, ty = ypos / tsz;
+    int ox = xpos % tsz, oy = ypos % tsz;
+    uint32_t screen = 0;
+    if (scx && (tx & 32)) screen += 0x800;
+    if (scy && (ty & 32)) screen += scx ? 0x1000 : 0x800;
+    uint32_t ma = (map_base + screen + ((ty & 31) * 32 + (tx & 31)) * 2) & 0xFFFF;
+    uint16_t e = p->vram[ma] | (p->vram[(ma + 1) & 0xFFFF] << 8);
+    int tile = e & 0x3FF, pal = (e >> 10) & 7;
+    *prio_out = (e >> 13) & 1;
+    int hf = (e >> 14) & 1, vf = (e >> 15) & 1;
+    int px = ox, py = oy;
+    if (tsz == 16) {
+        int sx = ox >> 3, sy = oy >> 3;
+        if (hf) sx ^= 1;
+        if (vf) sy ^= 1;
+        tile += sx + sy * 16;
+        px = ox & 7; py = oy & 7;
+    }
+    if (hf) px = 7 - px;
+    if (vf) py = 7 - py;
+    uint32_t ta = (chr_base + (uint32_t)(tile & 0x3FF) * (bpp * 8)) & 0xFFFF;
+    int c = tile_pixel(p, ta, bpp, px, py);
+    if (!c) return -1;
+    return (bpp == 8 ? c : pal_base + pal * (1 << bpp) + c) & 0xFF;
+}
+
+static void bg_line(const Ppu *p, int n, int bpp, int y, Pix *out0, Pix *out1, int ex) {
+    /* out0[x]/out1[x]: pixel for tile priority 0 / 1. */
     int ypos = (y + p->vofs[n]) & 0x3FF;
-    for (int x = 0; x < 256; x++) {
-        int xpos = (x + p->hofs[n]) & 0x3FF;
-        int tx = xpos / tsz, ty = ypos / tsz;
-        int ox = xpos % tsz, oy = ypos % tsz;
-        uint32_t screen = 0;
-        if (scx && (tx & 32)) screen += 0x800;
-        if (scy && (ty & 32)) screen += scx ? 0x1000 : 0x800;
-        uint32_t ma = (map_base + screen + ((ty & 31) * 32 + (tx & 31)) * 2) & 0xFFFF;
-        uint16_t e = p->vram[ma] | (p->vram[(ma + 1) & 0xFFFF] << 8);
-        int tile = e & 0x3FF, pal = (e >> 10) & 7, prio = (e >> 13) & 1;
-        int hf = (e >> 14) & 1, vf = (e >> 15) & 1;
-        int px = ox, py = oy;
-        if (tsz == 16) {
-            int sx = ox >> 3, sy = oy >> 3;
-            if (hf) sx ^= 1;
-            if (vf) sy ^= 1;
-            tile += sx + sy * 16;
-            px = ox & 7; py = oy & 7;
+    int fill = n == 1 ? ppu_wide_fill : WIDE_CLIP;
+    for (int x = 0; x < 256 + 2 * ex; x++) {
+        int sx = x - ex, prio, dim = 255;
+        int idx = -1;
+        if (sx >= 0 && sx <= 255) idx = bg_fetch(p, n, bpp, sx + p->hofs[n], ypos, &prio);
+        else if (fill != WIDE_CLIP) {
+            /* outside the original picture: the real tilemap if it has art there (BG2 is a 512-pixel
+               panorama), else a mirror of the edge columns fading to dark */
+            idx = bg_fetch(p, n, bpp, sx + p->hofs[n], ypos, &prio);
+            if (idx < 0 && fill != WIDE_WRAP) {
+                int d = sx < 0 ? -1 - sx : sx - 256;
+                int msx = fill == WIDE_MIRROR ? (sx < 0 ? -1 - sx : 511 - sx) : (sx < 0 ? 0 : 255);
+                idx = bg_fetch(p, n, bpp, msx + p->hofs[n], ypos, &prio);
+                dim = 255 - d * 215 / (ex ? ex : 1);          /* fades to ~15% at the outer edge */
+            }
         }
-        if (hf) px = 7 - px;
-        if (vf) py = 7 - py;
-        uint32_t ta = (chr_base + (uint32_t)(tile & 0x3FF) * tile_bytes) & 0xFFFF;
-        int c = tile_pixel(p, ta, bpp, px, py);
+        if (idx < 0) continue;
         Pix *o = prio ? out1 : out0;
-        if (c) {
-            int idx = bpp == 8 ? c : pal_base + pal * (1 << bpp) + c;
-            o[x].color = p->cgram[idx & 0xFF]; o[x].valid = 1; o[x].idx = idx & 0xFF;
-        }
+        o[x].color = p->cgram[idx]; o[x].valid = 1; o[x].idx = idx; o[x].dim = dim;
     }
 }
 
-static void sprite_line(const Ppu *p, int y, Pix spr[4][256]) {
+static void sprite_line(const Ppu *p, int y, Pix spr[4][MAXW], int ex) {
     static const uint8_t sz[8][4] = { {8,8,16,16}, {8,8,32,32}, {8,8,64,64}, {16,16,32,32},
                                       {16,16,64,64}, {32,32,64,64}, {16,32,32,64}, {16,32,32,32} };
     const uint8_t *s = sz[(p->obsel >> 5) & 7];
@@ -95,6 +128,8 @@ static void sprite_line(const Ppu *p, int y, Pix spr[4][256]) {
         int w = large ? s[2] : s[0], h = large ? s[3] : s[1];
         int x0 = o[0] | ((hi & 1) << 8);
         if (x0 >= 256) x0 -= 512;
+        for (int copy = 0; copy < 2; copy++, x0 += 512) {       /* copy 1: the same sprite seen past the right edge */
+        if (copy && x0 >= 256 + ex) break;
         int sy = (o[1] + 1) & 0xFF;
         int dy = (y - sy) & 0xFF;
         int tile = o[2], attr = o[3];
@@ -102,15 +137,16 @@ static void sprite_line(const Ppu *p, int y, Pix spr[4][256]) {
         int nt = attr & 1;
         if (vf) dy = h - 1 - dy;
         for (int px = 0; px < w; px++) {
-            int x = x0 + px;
-            if (x < 0 || x >= 256) continue;
+            int x = x0 + px + ex;
+            if (x < 0 || x >= 256 + 2 * ex) continue;
             int sx = hf ? w - 1 - px : px;
             int tx = sx >> 3, ty = dy >> 3;
             int n = (tile & 0x100) | ((((tile >> 4) + ty) & 0xF) << 4) | ((tile + tx) & 0xF);
             n |= (nt << 8);
             uint32_t ta = name_base + (uint32_t)(n & 0xFF) * 32 + ((n & 0x100) ? gap : 0);
             int c = tile_pixel(p, ta & 0xFFFF, 4, sx & 7, dy & 7);
-            if (c) { spr[prio][x].color = p->cgram[128 + pal * 16 + c]; spr[prio][x].valid = 1; spr[prio][x].idx = 128 + pal * 16 + c; }
+            if (c) { spr[prio][x].color = p->cgram[128 + pal * 16 + c]; spr[prio][x].valid = 1; spr[prio][x].idx = 128 + pal * 16 + c; spr[prio][x].dim = 255; }
+        }
         }
     }
 }
@@ -124,7 +160,7 @@ static int win_test(int one_en, int one, int two_en, int two, int mask) {
     return (one ^ two) == 3 - mask;
 }
 
-typedef struct { uint16_t color; int kind; int transparent; int idx; } Top;   /* kind: 0-3 BG, 4 OBJ, 5 backdrop */
+typedef struct { uint16_t color; int kind; int transparent; int idx; int dim; } Top;   /* kind: 0-3 BG, 4 OBJ, 5 backdrop */
 
 static uint16_t blend_rgb(uint16_t a, uint16_t b, int sub, int half) {
     int out = 0;
@@ -138,19 +174,19 @@ static uint16_t blend_rgb(uint16_t a, uint16_t b, int sub, int half) {
 }
 
 void ppu_render_line(Ppu *p, int y, uint32_t *out) {
-    if (p->inidisp & 0x80) { for (int i = 0; i < 256; i++) out[i] = 0xFF000000; return; }
+    const int ex = ppu_wide_extra > MAXE ? MAXE : ppu_wide_extra < 0 ? 0 : ppu_wide_extra, W = 256 + 2 * ex;
+    if (p->inidisp & 0x80) { for (int i = 0; i < W; i++) out[i] = 0xFF000000; return; }
     int bright = p->inidisp & 0xF;
     int mode = p->bgmode & 7;
     static const int bpp_tab[4][4] = { {2,2,2,2}, {4,4,2,0}, {4,4,0,0}, {8,4,0,0} };
-    Pix bg[4][2][256];
-    Pix spr[4][256];
-    memset(bg, 0, sizeof bg);
-    memset(spr, 0, sizeof spr);
+    Pix bg[4][2][MAXW];
+    Pix spr[4][MAXW];
+    for (int n = 0; n < 4; n++) { memset(bg[n][0], 0, W * sizeof(Pix)); memset(bg[n][1], 0, W * sizeof(Pix)); memset(spr[n], 0, W * sizeof(Pix)); }
     int layers = p->tm | p->ts;
     if (mode < 4)
         for (int n = 0; n < 4; n++)
-            if ((layers & (1 << n)) && bpp_tab[mode][n]) bg_line(p, n, bpp_tab[mode][n], y, bg[n][0], bg[n][1]);
-    if (layers & 0x10) sprite_line(p, y, spr);
+            if ((layers & (1 << n)) && bpp_tab[mode][n]) bg_line(p, n, bpp_tab[mode][n], y, bg[n][0], bg[n][1], ex);
+    if (layers & 0x10) sprite_line(p, y, spr, ex);
 
     /* layer order, front to back; entries: kind (0-3 BG, 4 OBJ), prio */
     typedef struct { int kind, prio; } L;
@@ -175,30 +211,27 @@ void ppu_render_line(Ppu *p, int y, uint32_t *out) {
     int sub_blend = (p->cgwsel >> 1) & 1;
     int math_sub = (p->cgadsub >> 7) & 1, math_half = (p->cgadsub >> 6) & 1;
     uint16_t fixed = p->coldata_r | (p->coldata_g << 5) | (p->coldata_b << 10);
-    int one_active = 0, one_stopped = 0, two_active = 0, two_stopped = 0;
 
-    for (int x = 0; x < 256; x++) {
+    for (int x = 0; x < W; x++) {
+        int sx = x - ex;                                   /* screen x; windows see the edge pixel outside 0..255 */
+        int wx = sx < 0 ? 0 : sx > 255 ? 255 : sx;
         int wt[6] = {0, 0, 0, 0, 0, 0};
         if (any_window) {
-            if (x == p->wh[0]) one_active = 1;
-            if (x == p->wh[2]) two_active = 1;
-            int one = one_active && !one_stopped, two = two_active && !two_stopped;
-            if (x == p->wh[1]) one_stopped = 1;
-            if (x == p->wh[3]) two_stopped = 1;
+            int one = wx >= p->wh[0] && wx <= p->wh[1], two = wx >= p->wh[2] && wx <= p->wh[3];
             for (int k = 0; k < 6; k++)
                 wt[k] = win_test((wsel[k] >> 1) & 1, one ^ (wsel[k] & 1), (wsel[k] >> 3) & 1, two ^ ((wsel[k] >> 2) & 1), wmask[k]);
         }
         Top top[2];     /* [0] main screen, [1] subscreen */
         for (int scr = 0; scr < 2; scr++) {
             int enabled = scr ? p->ts : p->tm, wen = scr ? p->tsw : p->tmw;
-            top[scr] = (Top){ p->cgram[0], 5, 1, 0 };
+            top[scr] = (Top){ p->cgram[0], 5, 1, 0, 255 };
             for (int k = 0; k < nl; k++) {
                 int kind = order[k].kind;
                 if (!(enabled & (1 << kind))) continue;
                 const Pix *px = kind == 4 ? &spr[order[k].prio][x] : &bg[kind][order[k].prio][x];
                 if (!px->valid) continue;
                 if ((wen & (1 << kind)) && wt[kind]) continue;          /* masked by window */
-                top[scr] = (Top){ px->color, kind, 0, px->idx };
+                top[scr] = (Top){ px->color, kind, 0, px->idx, px->dim };
                 break;
             }
         }
@@ -220,6 +253,6 @@ void ppu_render_line(Ppu *p, int y, uint32_t *out) {
             if (sub_blend && top[1].transparent) { use_sub = 0; half = 0; }
             result = blend_rgb(above_visible ? m.color : 0, use_sub ? top[1].color : fixed, math_sub, half);
         }
-        out[x] = rgb(result, bright);
+        out[x] = rgb(result, bright, m.dim);
     }
 }

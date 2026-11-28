@@ -50,7 +50,7 @@ typedef struct Snes {
     struct { uint32_t table, ind; uint8_t counter; bool repeat, active, xfer; } hd[8];
     int step_budget;            /* cycles left in this scanline when step() is called */
     int (*step)(struct Snes *);  /* optional CPU executor (recompiled blocks); NULL = interpreter */
-    uint32_t *fb;               /* optional 256x224 ARGB output, NULL = don't render */
+    uint32_t *fb;               /* optional ARGB output (ppu_line_width() x 224), NULL = don't render */
 
     /* H/V counter latch ($2137) */
     uint16_t ophct, opvct; uint8_t hv_flip_h, hv_flip_v;

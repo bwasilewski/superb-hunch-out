@@ -27,5 +27,16 @@ typedef struct Ppu {
 void ppu_write(Ppu *p, uint16_t reg, uint8_t v);
 uint8_t ppu_read(Ppu *p, uint16_t reg, uint8_t open_bus);
 
-/* Render one scanline (0..223) into a 256-wide ARGB row. */
+/* Extra columns rendered on each side of the 256-pixel picture (0 = original). A line is then
+   ppu_line_width() pixels wide. Set before running frames; the output buffer must hold that width. */
+extern int ppu_wide_extra;
+enum { WIDE_CLIP, WIDE_MIRROR, WIDE_EDGE, WIDE_WRAP };
+extern int ppu_wide_fill;      /* how BG2 fills the extra columns */
+#define PPU_MAX_EXTRA 128
+static inline int ppu_line_width(void) {
+    int e = ppu_wide_extra < 0 ? 0 : ppu_wide_extra > PPU_MAX_EXTRA ? PPU_MAX_EXTRA : ppu_wide_extra;
+    return 256 + 2 * e;
+}
+
+/* Render one scanline (0..223) into an ARGB row of ppu_line_width() pixels. */
 void ppu_render_line(Ppu *p, int y, uint32_t *out);

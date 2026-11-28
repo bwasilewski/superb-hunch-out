@@ -3,7 +3,7 @@
  * usage: spo ROM [--scale N] [--vsync] [--par] [--interp]
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
- *        F5 / F9 = save / load state, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -11,12 +11,12 @@
 #include <string.h>
 #include "runtime.h"
 
-#define W 256
+#define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
 #define FRAME_NS (1000000000.0 / 60.0988)
 
 static Snes snes;
-static uint32_t fb[W * H];
+static uint32_t fb[MAXW * H];
 
 enum { B_B = 0x8000, B_Y = 0x4000, B_SEL = 0x2000, B_START = 0x1000, B_UP = 0x0800, B_DOWN = 0x0400,
        B_LEFT = 0x0200, B_RIGHT = 0x0100, B_A = 0x0080, B_X = 0x0040, B_L = 0x0020, B_R = 0x0010 };
@@ -131,6 +131,7 @@ static uint16_t read_pad(void) {
 
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL;
+    int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9), 0 = off */
     int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -140,14 +141,35 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mute")) nosound = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bmp") && i + 1 < argc) bmp = argv[++i];
+        else if (!strcmp(argv[i], "--no-widescreen")) wide_a = 0;
+        else if (!strcmp(argv[i], "--widescreen")) {
+            wide_a = 16; wide_b = 9;
+            if (i + 1 < argc && sscanf(argv[i + 1], "%d:%d", &wide_a, &wide_b) == 2 && wide_a > 0 && wide_b > 0) i++;
+            else { wide_a = 16; wide_b = 9; }
+        }
+        else if (!strcmp(argv[i], "--wide-fill") && i + 1 < argc) {
+            const char *v = argv[++i];
+            ppu_wide_fill = !strcmp(v, "mirror") ? WIDE_MIRROR : !strcmp(v, "edge") ? WIDE_EDGE : !strcmp(v, "wrap") ? WIDE_WRAP : WIDE_CLIP;
+        }
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
         else if (!strcmp(argv[i], "--state") && i + 1 < argc) load_st = argv[++i];
         else if (argv[i][0] != '-') rom_path = argv[i];
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--no-count-skew] [--state FILE]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
+
+    int wide_extra = 0;
+    if (wide_a) {
+        /* picture width that gives the target display aspect, given the pixel aspect (8:7 with --par) */
+        double want = 224.0 * wide_a / wide_b * (par ? 7.0 / 8.0 : 1.0);
+        int ex = (int)((want - 256) / 2 + 0.5);
+        wide_extra = ex < 0 ? 0 : ex > PPU_MAX_EXTRA ? PPU_MAX_EXTRA : ex;
+    }
+    int widescreen = wide_extra > 0;
+    ppu_wide_extra = wide_extra;
+    int W = ppu_line_width();
 
     char srm[1024], st[1024];
     sidecar(srm, sizeof srm, rom_path, ".srm");
@@ -194,6 +216,15 @@ int main(int argc, char **argv) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: running = 0; break;
                 case SDLK_p: paused = !paused; break;
+                case SDLK_F10:                                  /* widescreen on/off (4:3 if it was never enabled) */
+                    widescreen = !widescreen;
+                    ppu_wide_extra = widescreen ? (wide_extra ? wide_extra : 71) : 0;
+                    W = ppu_line_width();
+                    SDL_DestroyTexture(tex);
+                    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+                    SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
+                    if (!fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
+                    break;
                 case SDLK_m: muted = !muted; break;
                 case SDLK_F5: state_save(st); break;
                 case SDLK_F9: state_load(st); break;
