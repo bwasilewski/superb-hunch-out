@@ -4,6 +4,7 @@
 #include "settings.h"
 #include "audio.h"
 #include "hooks.h"
+#include "turbo.h"
 #include "input.h"
 #include <stdio.h>
 #include <string.h>
@@ -13,8 +14,8 @@
 enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH, ROW_STAMINA, ROW_CUSTOMRAM, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO", "INF STAMINA", "RAM PATCHES", "CONTROLS", "RESET COLORS", "CLOSE" };
+enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH, ROW_STAMINA, ROW_CUSTOMRAM, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO", "INF STAMINA", "RAM PATCHES", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "CONTROLS", "RESET COLORS", "CLOSE" };
 #define MAIN_VISIBLE 9
 static int main_scroll;
 static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of history */
@@ -156,6 +157,21 @@ int menu_update(uint16_t pad, int esc) {
                 else if (hooks_custom_count()) cheats.custom_ram = !cheats.custom_ram;
                 hooks_save();
             }
+        } else if (sel <= ROW_MACRO) {
+            int dir = fire(pad, PAD_LEFT) ? -1 : (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) ? 1 : 0;
+            if (dir) {
+                if (sel == ROW_TURBO) { turbo_cfg.enabled = !turbo_cfg.enabled; turbo_reset(); }
+                else if (sel == ROW_TURBOKEYS) {
+                    int n = turbo_preset_count, cur = 0;
+                    for (int i = 0; i < n; i++) if (turbo_presets[i] == turbo_cfg.mask) cur = i;
+                    turbo_cfg.mask = turbo_presets[(cur + dir + n) % n];
+                } else if (sel == ROW_TURBORATE) {
+                    turbo_cfg.rate += -dir;                          /* a smaller number of frames is faster, so right = faster */
+                    if (turbo_cfg.rate < 1) turbo_cfg.rate = 1;
+                    if (turbo_cfg.rate > 10) turbo_cfg.rate = 10;
+                } else turbo_macro_clear();
+                turbo_save();
+            }
         } else if (sel == ROW_CONTROLS) {
             if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) { ctl_mode = 1; ctl_sel = 0; ctl_scroll = 0; }
         } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
@@ -218,7 +234,7 @@ void menu_draw(uint32_t *ov, int w, int h) {
     rect(&c, px, py, pw, ph, BG); frame(&c, px, py, pw, ph, EDGE); frame(&c, px + 2, py + 2, pw - 4, ph - 4, 0xFF4A5090);
     if (ctl_mode) {
         text(&c, px + (pw - text_w("CONTROLS", 2)) / 2, py + 9, "CONTROLS", GOLD, 2);
-        text(&c, px + 14, py + 28, "BUTTON", DIM, 1); text(&c, px + 66, py + 28, "KEYBOARD", DIM, 1); text(&c, px + 142, py + 28, "GAMEPAD", DIM, 1);
+        text(&c, px + 14, py + 28, "BUTTON", DIM, 1); text(&c, px + 80, py + 28, "KEYBOARD", DIM, 1); text(&c, px + 148, py + 28, "GAMEPAD", DIM, 1);
         int n = ctl_rows();
         for (int k = 0; k < CTL_VISIBLE && ctl_scroll + k < n; k++) {
             int i = ctl_scroll + k, ry = py + 41 + k * 14;
@@ -228,9 +244,9 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 char key[48], pad[48];
                 input_binding_summary(i, key, sizeof key, pad, sizeof pad);
                 text(&c, px + 14, ry, input_button_name(i), col, 1);
-                fit(key, 12); fit(pad, 15);
-                text(&c, px + 66, ry, key, col, 1);
-                text(&c, px + 142, ry, pad, col, 1);
+                fit(key, 11); fit(pad, 15);
+                text(&c, px + 80, ry, key, col, 1);
+                text(&c, px + 148, ry, pad, col, 1);
             } else text(&c, px + 14, ry, i == input_button_count() ? "RESET TO DEFAULTS" : "BACK", col, 1);
         }
         if (ctl_scroll > 0) text(&c, px + pw - 20, py + 28, "[", GOLD, 1);
@@ -293,6 +309,16 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 else snprintf(val, sizeof val, "%s (%d)", cheats.custom_ram ? "ON" : "OFF", hooks_custom_count());
                 int vw = text_w(val, 1), cx = px + 112 + 20;
                 if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                text(&c, cx - vw / 2, ry, val, TXT, 1);
+            } else if (i <= ROW_MACRO) {
+                char val[40];
+                if (i == ROW_TURBO) snprintf(val, sizeof val, "%s", turbo_cfg.enabled ? "ON" : "OFF");
+                else if (i == ROW_TURBOKEYS) snprintf(val, sizeof val, "%s", turbo_mask_name(turbo_cfg.mask));
+                else if (i == ROW_TURBORATE) snprintf(val, sizeof val, "%d PER SEC", 30 / turbo_cfg.rate);
+                else if (turbo_macro_frames()) snprintf(val, sizeof val, "%d.%d SEC  A: CLEAR", turbo_macro_frames() / 60, turbo_macro_frames() % 60 * 10 / 60);
+                else snprintf(val, sizeof val, "NONE (F4 RECORDS)");
+                int vw = text_w(val, 1), cx = px + 112 + 20;
+                if (i == sel && i != ROW_MACRO) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
                 text(&c, cx - vw / 2, ry, val, TXT, 1);
             }
         }

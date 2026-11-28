@@ -12,7 +12,9 @@
  *                          dpup dpdown dpleft dpright lsup lsdown lsleft lsright (left stick)
  *   joy:<n>                raw button number, for controllers SDL has no mapping for
  * A button listed in the file replaces its default bindings. "menu" (opens the in-game options menu), "rewind"
- * (hold to run the game backwards) and "fast" (hold to fast-forward) are extra entries with the same binding syntax.
+ * (hold to run the game backwards), "fast" (hold to fast-forward), "turbo" (press to switch auto-repeat on or off),
+ * "macro_rec" (press to start / stop recording a button macro) and "macro_play" (press to play it back) are extra entries
+ * with the same binding syntax.
  */
 #ifndef SPO_INPUT_H
 #define SPO_INPUT_H
@@ -34,9 +36,12 @@ int input_menu_held(void);
 int input_rewind_held(void);
 /* True while the "fast" binding is held (key:Tab / pad:righttrigger by default). */
 int input_fast_held(void);
+/* Extra actions, held state by index: 0 menu, 1 rewind, 2 fast, 3 turbo (toggle), 4 macro_rec, 5 macro_play. */
+enum { ACT_MENU, ACT_REWIND, ACT_FAST, ACT_TURBO, ACT_MACRO_REC, ACT_MACRO_PLAY };
+int input_action_held(int action);
 
 /* ---- rebinding (used by the in-game controls screen) ----
-   Buttons 0..11 are the SNES buttons (up down left right b a y x l r select start); 12 is "menu", 13 "rewind", 14 "fast". */
+   Buttons 0..11 are the SNES buttons (up down left right b a y x l r select start); 12.. are the extra actions (menu, rewind, fast, turbo, macro_rec, macro_play). */
 int input_button_count(void);
 const char *input_button_name(int i);
 /* Text for a button's current keyboard and gamepad bindings, all of them joined with "/" (e.g. "Z", "DPLEFT/LSLEFT"). */

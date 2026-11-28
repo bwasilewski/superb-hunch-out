@@ -14,6 +14,7 @@ static const struct { const char *name; uint16_t bit; } snes_buttons[] = {
     { "select", B_SEL }, { "start", B_START },
 };
 #define NBTN ((int)(sizeof snes_buttons / sizeof *snes_buttons))
+#define NACT 6       /* extra actions after the SNES buttons: see act_names */
 
 /* Controller-side sources, named by position. */
 enum {
@@ -30,7 +31,8 @@ static const char *pad_names[P_COUNT] = {
 enum { K_KEY, K_PAD, K_JOY };
 typedef struct { int kind, code; } Binding;
 #define MAXB 12
-static struct { Binding b[MAXB]; int n; } map[12], act_map[3];     /* act_map: 0 = menu, 1 = rewind, 2 = fast-forward */
+static const char *act_names[NACT] = { "menu", "rewind", "fast", "turbo", "macro_rec", "macro_play" };
+static struct { Binding b[MAXB]; int n; } map[12], act_map[NACT];     /* act_map: indexed like act_names */
 
 static const char *default_cfg =
     "up     = key:Up,           pad:dpup,    pad:lsup,    joy:hat-up\n"
@@ -47,7 +49,10 @@ static const char *default_cfg =
     "start  = key:Return,       pad:start,   joy:7\n"
     "menu   = key:F1,           pad:guide,   pad:rightstick\n"
     "rewind = key:Backspace,    pad:lefttrigger, joy:8\n"
-    "fast   = key:Tab,          pad:righttrigger, joy:9\n";
+    "fast   = key:Tab,          pad:righttrigger, joy:9\n"
+    "turbo  = key:F2\n"
+    "macro_rec = key:F4\n"
+    "macro_play = key:F8\n";
 
 /* raw-joystick direction pseudo-buttons (joy:hat-up etc.) */
 #define JOY_HAT_UP 1000
@@ -89,7 +94,7 @@ static int parse_binding(const char *tok, Binding *out) {
 
 /* Parse config text into 'map', replacing the bindings of every button it mentions. */
 static int parse_cfg(char *text, const char *what) {
-    int seen[15] = {0}, lineno = 0;
+    int seen[12 + NACT] = {0}, lineno = 0;
     char *save1 = NULL;
     for (char *line = strtok_r(text, "\n", &save1); line; line = strtok_r(NULL, "\n", &save1)) {
         lineno++;
@@ -100,7 +105,8 @@ static int parse_cfg(char *text, const char *what) {
         if (!eq) { fprintf(stderr, "%s:%d: expected 'button = binding, ...'\n", what, lineno); continue; }
         *eq = 0;
         char name[32]; snprintf(name, sizeof name, "%s", line); trim(name); lower(name);
-        int bi = -1, act = !strcmp(name, "menu") ? 12 : !strcmp(name, "rewind") ? 13 : !strcmp(name, "fast") ? 14 : 0;
+        int bi = -1, act = 0;
+        for (int i = 0; i < NACT; i++) if (!strcmp(name, act_names[i])) act = 12 + i;
         for (int i = 0; i < NBTN; i++) if (!strcmp(name, snes_buttons[i].name)) bi = i;
         if (bi < 0 && !act) { fprintf(stderr, "%s:%d: unknown SNES button '%s'\n", what, lineno, name); continue; }
         if (act) bi = act;
@@ -250,6 +256,7 @@ static int act_held(int a) {
     }
     return 0;
 }
+int input_action_held(int a) { return a >= 0 && a < NACT ? act_held(a) : 0; }
 int input_menu_held(void) { return act_held(0); }
 int input_rewind_held(void) { return act_held(1); }
 int input_fast_held(void) { return act_held(2); }
@@ -306,8 +313,8 @@ void input_list_pads(void) {
 
 /* ---------------------------------------------------------------- rebinding */
 
-int input_button_count(void) { return NBTN + 3; }
-const char *input_button_name(int i) { return i < NBTN ? snes_buttons[i].name : i == NBTN ? "menu" : i == NBTN + 1 ? "rewind" : "fast"; }
+int input_button_count(void) { return NBTN + NACT; }
+const char *input_button_name(int i) { return i < NBTN ? snes_buttons[i].name : act_names[i - NBTN]; }
 
 static void *slot(int i) { return i < NBTN ? (void *)&map[i] : (void *)&act_map[i - NBTN]; }
 typedef struct { Binding b[MAXB]; int n; } BindList;
@@ -335,9 +342,9 @@ static void save_config(void) {
     if (!f) { fprintf(stderr, "input: cannot write %s\n", cfg_used); return; }
     fprintf(f, "# Super Punch-Out!! input bindings (written by the in-game controls screen).\n"
                "# See build/port/spo --dump-input-config for the full list of names.\n\n");
-    for (int i = 0; i < NBTN + 3; i++) {
+    for (int i = 0; i < NBTN + NACT; i++) {
         BindList *l = slot(i);
-        fprintf(f, "%-7s = ", input_button_name(i));
+        fprintf(f, "%-10s = ", input_button_name(i));
         for (int j = 0; j < l->n; j++) { char t[64]; binding_text(l->b[j], t, sizeof t); fprintf(f, "%s%s", j ? ", " : "", t); }
         fprintf(f, "\n");
     }

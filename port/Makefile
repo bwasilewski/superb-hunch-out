@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -43,6 +43,9 @@ $(OBJ)/audio.o: audio.c audio.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
 $(OBJ)/hooks.o: hooks.c hooks.h
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/turbo.o: turbo.c turbo.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/filter.o: filter.c
@@ -105,3 +108,11 @@ $(BUILD)/hooks_test: tests/hooks_test.c hooks.c hooks.h $(EMU)/cpu.c $(EMU)/spc7
 test-hooks: $(BUILD)/hooks_test
 	$(BUILD)/hooks_test ../baserom/spo_usa.sfc
 .PHONY: test-hooks
+
+# turbo and macro logic test (no SDL, no ROM)
+$(BUILD)/turbo_test: tests/turbo_test.c turbo.c turbo.h
+	@mkdir -p $(BUILD)
+	$(CC) -O1 -Wall -Wextra -Wno-unused-parameter -I. -o $@ tests/turbo_test.c turbo.c
+test-turbo: $(BUILD)/turbo_test
+	$(BUILD)/turbo_test
+.PHONY: test-turbo

@@ -4,7 +4,7 @@
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
  *        (remappable: see input.h and --dump-input-config)
- *        1-9 = save-state slot, F12 = screenshot, F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        1-9 = save-state slot, F12 = screenshot, F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F2 = turbo on/off, F4 = record / stop macro, F8 = play macro, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "audio.h"
 #include "hooks.h"
+#include "turbo.h"
 #include "filter.h"
 #include "rewind.h"
 #include "png.h"
@@ -194,7 +195,7 @@ int main(int argc, char **argv) {
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
     int vsync = 0, interp = 0, nosound = 0; long frames = -1;
     int cli_wide = -1, cli_filter = -1, cli_integer = -1, cli_rewind = -1, rewind_shot_steps = 0;     /* command-line overrides of the saved video settings */
-    const char *video_cfg = NULL, *audio_cfgfile = NULL, *cheats_cfgfile = NULL, *filter_shot = NULL, *rewind_shot = NULL;
+    const char *video_cfg = NULL, *audio_cfgfile = NULL, *cheats_cfgfile = NULL, *turbo_cfgfile = NULL, *filter_shot = NULL, *rewind_shot = NULL;
     scale = 3; par = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -216,6 +217,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--video-config") && i + 1 < argc) video_cfg = argv[++i];
         else if (!strcmp(argv[i], "--audio-config") && i + 1 < argc) audio_cfgfile = argv[++i];
         else if (!strcmp(argv[i], "--cheats-config") && i + 1 < argc) cheats_cfgfile = argv[++i];
+        else if (!strcmp(argv[i], "--turbo-config") && i + 1 < argc) turbo_cfgfile = argv[++i];
         else if (!strcmp(argv[i], "--filter-shot") && i + 1 < argc) filter_shot = argv[++i];   /* headless: also save the filtered picture */
         else if (!strcmp(argv[i], "--widescreen")) {
             cli_wide = 1; wide_a = 16; wide_b = 9;
@@ -275,7 +277,7 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -283,6 +285,7 @@ int main(int argc, char **argv) {
     settings_init(video_cfg);
     audio_init(audio_cfgfile);
     hooks_init(cheats_cfgfile);
+    turbo_init(turbo_cfgfile);
     if (cli_wide >= 0) settings.widescreen = cli_wide;
     if (cli_filter >= 0) settings.filter = cli_filter;
     if (cli_integer >= 0) settings.integer_scale = cli_integer;
@@ -368,7 +371,7 @@ int main(int argc, char **argv) {
                     break;
                 case SDLK_m: muted = !muted; toast(muted ? "MUTED" : "SOUND ON"); break;
                 case SDLK_F5: state_save(st); toast("SAVED SLOT %d", slot); break;
-                case SDLK_F9: if (state_load(st)) toast("LOADED SLOT %d", slot); else toast("SLOT %d EMPTY", slot); break;
+                case SDLK_F9: if (state_load(st)) { turbo_reset(); toast("LOADED SLOT %d", slot); } else toast("SLOT %d EMPTY", slot); break;
                 case SDLK_F11:
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -390,13 +393,17 @@ int main(int argc, char **argv) {
             if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */
             if (mc & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }   /* a new width needs the frame drawn again */
         } else if (!idle && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
+            turbo_reset();
             rewinding = rewind_back(2);                 /* hold to run backwards, 2x real time */
             if (adev) SDL_ClearQueuedAudio(adev);
             fps_frames++;
         } else if (!idle) {
-            snes.joy[0] = input_poll();
+            turbo_actions(input_action_held(ACT_TURBO), input_action_held(ACT_MACRO_REC), input_action_held(ACT_MACRO_PLAY));
+            { const char *tm = turbo_message(); if (tm) toast("%s", tm); }
+            uint16_t live = input_poll();
             int runs = fast ? settings.fast_forward : 1;
             while (runs--) {
+                snes.joy[0] = turbo_frame(live);                /* turbo / macro, once per emulated frame */
                 snapshot();
                 rewind_record(&snap);
                 snes_run_frame(&snes); hooks_frame(snes.wram, snes.ppu.bgmode); frame++; fps_frames++;
@@ -428,7 +435,8 @@ int main(int argc, char **argv) {
         uint64_t now = SDL_GetPerformanceCounter();
         if ((now - report) >= freq) {
             char title[128];
-            snprintf(title, sizeof title, "Super Punch-Out!! (native) - %.1f fps%s", (double)fps_frames * freq / (now - report), idle ? " [paused]" : "");
+            snprintf(title, sizeof title, "Super Punch-Out!! (native) - %.1f fps%s%s%s", (double)fps_frames * freq / (now - report), idle ? " [paused]" : "",
+                     turbo_recording() ? " [REC MACRO]" : turbo_playing() ? " [MACRO]" : "", turbo_cfg.enabled ? " [TURBO]" : "");
             SDL_SetWindowTitle(win, title);
             report = now; fps_frames = 0;
         }
