@@ -70,3 +70,5 @@ void snes_init(Snes *s, const uint8_t *rom, size_t size);
 void snes_run_frame(Snes *s);     /* runs until the next frame boundary */
 uint8_t snes_read(Snes *s, uint32_t addr);
 void snes_write(Snes *s, uint32_t addr, uint8_t val);
+extern int snes_midframe_hdma_mask;   /* see snes.c */
+

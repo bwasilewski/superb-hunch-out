@@ -130,7 +130,7 @@ static uint16_t read_pad(void) {
 }
 
 int main(int argc, char **argv) {
-    const char *rom_path = NULL, *bmp = NULL;
+    const char *rom_path = NULL, *bmp = NULL, *load_st = NULL;
     int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -140,9 +140,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mute")) nosound = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bmp") && i + 1 < argc) bmp = argv[++i];
+        else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
+        else if (!strcmp(argv[i], "--state") && i + 1 < argc) load_st = argv[++i];
         else if (argv[i][0] != '-') rom_path = argv[i];
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--no-count-skew] [--state FILE]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -154,6 +156,7 @@ int main(int argc, char **argv) {
     snes.fb = fb;
     if (!interp) { recomp_init(); snes.step = recomp_step; }
     sram_load(srm);
+    if (load_st && !state_load(load_st)) { fprintf(stderr, "cannot load state %s\n", load_st); return 1; }
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     int ww = (par ? W * 8 / 7 : W) * scale, wh = H * scale;

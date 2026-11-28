@@ -5,6 +5,13 @@
 #define LINES_PER_FRAME 262
 #define VBLANK_LINE 225
 
+static void hdma_load_counter(Snes *s, int ch);
+
+/* Channels allowed to start mid-frame. The knockdown count enables channel 4 (colour math: the
+   translucency) and channel 5 (BG3 scroll: the italic skew of the number) this way. All run by
+   default, as on hardware; the front end's --no-count-skew drops channel 5. */
+int snes_midframe_hdma_mask = 0xFF;
+
 static uint8_t cpu_read(void *ctx, uint32_t a) { return snes_read(ctx, a); }
 static void cpu_write(void *ctx, uint32_t a, uint8_t v) { snes_write(ctx, a, v); }
 
@@ -275,7 +282,25 @@ static void reg_write(Snes *s, uint16_t off, uint8_t v) {
     else if (off == 0x4209) s->vtime = (s->vtime & 0x100) | v;
     else if (off == 0x420A) s->vtime = (s->vtime & 0xFF) | ((v & 1) << 8);
     else if (off == 0x420B) dma_run(s, v);
-    else if (off == 0x420C) s->hdmaen = v;
+    else if (off == 0x420C) {
+        /* A channel enabled after the line-0 init isn't initialised by hardware: it runs from
+           its current table address ($43x8/9) and line counter ($43xA), which the game sets
+           itself to just past a header it has already applied (the knockdown count does this
+           at line 7), so the first line transfers nothing. */
+        uint8_t fresh = v & ~s->hdmaen;
+        s->hdmaen = v;
+        if (s->scanline > 0)
+            for (int ch = 0; ch < 8; ch++) {
+                if (!(fresh & (1 << ch)) || !(snes_midframe_hdma_mask & (1 << ch))) continue;
+                const uint8_t *r = s->dmar[ch];
+                s->hd[ch].table = (r[4] << 16) | (r[9] << 8) | r[8];
+                s->hd[ch].counter = r[10] & 0x7F;
+                s->hd[ch].repeat = r[10] & 0x80;
+                s->hd[ch].active = true;
+                s->hd[ch].xfer = false;
+                if (!s->hd[ch].counter) hdma_load_counter(s, ch);
+            }
+    }
     else if (off == 0x420D) s->memsel = v;
     else if (off >= 0x4300 && off < 0x4380) s->dmar[(off >> 4) & 7][off & 15] = v;
 }
