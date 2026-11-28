@@ -35,7 +35,7 @@ $(OBJ)/colors.o: colors.c
 	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
 $(OBJ)/menu.o: menu.c font5x7.h
 	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
 $(OBJ)/settings.o: settings.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -61,3 +61,11 @@ clean:
 .PHONY: all clean fuzz
 
 -include $(wildcard $(OBJ)/*.d)
+
+# unit test of the controls rebinding logic (fake keyboard, no window)
+$(BUILD)/input_capture_test: tests/input_capture_test.c input.c input.h
+	@mkdir -p $(BUILD)
+	$(CC) -Wall -I. $(SDL_CFLAGS) -o $@ tests/input_capture_test.c $(SDL_LIBS)
+test-input: $(BUILD)/input_capture_test
+	$(BUILD)/input_capture_test
+.PHONY: test-input

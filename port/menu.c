@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "ppu.h"
 #include "settings.h"
+#include "input.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -10,8 +11,13 @@
 enum { PAD_B = 0x8000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_RESET, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "RESET COLORS", "CLOSE" };
+enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "CONTROLS", "RESET COLORS", "CLOSE" };
+
+/* controls screen: 0 = not shown, 1 = list of buttons, 2 = listening for the new key / pad button */
+static int ctl_mode, ctl_sel, ctl_scroll;
+#define CTL_VISIBLE 9
+static int ctl_rows(void) { return input_button_count() + 2; }      /* the buttons, then RESET and BACK */
 
 static int is_open, sel, custom_mode, custom_which, chan;
 static int ch_val[3];                              /* R, G, B in 0..31 while editing a custom colour */
@@ -19,8 +25,9 @@ static int entry_preset, entry_rgb;                /* what to restore if the cus
 static uint16_t prev_pad;
 static int hold_bit, hold_frames;
 
-void menu_open(void) { is_open = 1; sel = 0; custom_mode = 0; prev_pad = 0xFFFF; hold_bit = 0; }
-void menu_close(void) { is_open = 0; custom_mode = 0; }
+void menu_open(void) { is_open = 1; sel = 0; custom_mode = 0; ctl_mode = 0; prev_pad = 0xFFFF; hold_bit = 0; }
+void menu_close(void) { is_open = 0; custom_mode = 0; ctl_mode = 0; }
+int menu_capturing(void) { return is_open && ctl_mode == 2; }
 int menu_active(void) { return is_open; }
 
 /* A press fires at once, then repeats while held. */
@@ -65,6 +72,27 @@ static int change_video(int row, int dir) {
 int menu_update(uint16_t pad, int esc) {
     if (!is_open) return 0;
     int changed = 0;
+    if (ctl_mode == 2) {                              /* waiting for the player to press the new key or pad button */
+        int r = input_capture_poll(ctl_sel);
+        if (esc || r != 0) ctl_mode = 1;
+        prev_pad = pad; hold_bit = 0;
+        return 0;
+    }
+    if (ctl_mode == 1) {
+        int n = ctl_rows();
+        if (fire(pad, PAD_UP)) ctl_sel = (ctl_sel + n - 1) % n;
+        if (fire(pad, PAD_DOWN)) ctl_sel = (ctl_sel + 1) % n;
+        if (ctl_sel < ctl_scroll) ctl_scroll = ctl_sel;
+        if (ctl_sel >= ctl_scroll + CTL_VISIBLE) ctl_scroll = ctl_sel - CTL_VISIBLE + 1;
+        if (ctl_sel == 0) ctl_scroll = 0;
+        if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
+            if (ctl_sel < input_button_count()) { input_capture_begin(); ctl_mode = 2; }
+            else if (ctl_sel == input_button_count()) input_reset_bindings();
+            else ctl_mode = 0;
+        } else if (fire(pad, PAD_B) || esc) ctl_mode = 0;
+        prev_pad = pad;
+        return 0;
+    }
     if (custom_mode) {
         if (fire(pad, PAD_UP)) chan = (chan + 2) % 3;
         if (fire(pad, PAD_DOWN)) chan = (chan + 1) % 3;
@@ -86,6 +114,8 @@ int menu_update(uint16_t pad, int esc) {
         } else if (sel <= ROW_INTEGER) {
             if (fire(pad, PAD_LEFT)) changed = change_video(sel, -1);
             if (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) changed |= change_video(sel, 1);
+        } else if (sel == ROW_CONTROLS) {
+            if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) { ctl_mode = 1; ctl_sel = 0; ctl_scroll = 0; }
         } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
             if (sel == ROW_RESET) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = MENU_COLORS_CHANGED; }
             else menu_close();
@@ -140,8 +170,36 @@ void menu_draw(uint32_t *ov, int w, int h) {
     if (!is_open) return;
     Canvas c = { ov, w, h };
     const uint32_t BG = 0xE8141830, EDGE = 0xFFB8C0FF, TXT = 0xFFFFFFFF, DIM = 0xFF9098C0, SELBG = 0xFF30386E, GOLD = 0xFFFFD040;
-    int pw = 246, ph = 180, px = (w - pw) / 2, py = (h - ph) / 2;
+    int pw = 246, ph = 196, px = (w - pw) / 2, py = (h - ph) / 2;
     rect(&c, px, py, pw, ph, BG); frame(&c, px, py, pw, ph, EDGE); frame(&c, px + 2, py + 2, pw - 4, ph - 4, 0xFF4A5090);
+    if (ctl_mode) {
+        text(&c, px + (pw - text_w("CONTROLS", 2)) / 2, py + 9, "CONTROLS", GOLD, 2);
+        text(&c, px + 14, py + 28, "BUTTON", DIM, 1); text(&c, px + 66, py + 28, "KEYBOARD", DIM, 1); text(&c, px + 142, py + 28, "GAMEPAD", DIM, 1);
+        int n = ctl_rows();
+        for (int k = 0; k < CTL_VISIBLE && ctl_scroll + k < n; k++) {
+            int i = ctl_scroll + k, ry = py + 41 + k * 14;
+            if (i == ctl_sel) rect(&c, px + 6, ry - 3, pw - 12, 13, SELBG);
+            uint32_t col = i == ctl_sel ? TXT : DIM;
+            if (i < input_button_count()) {
+                char key[48], pad[48];
+                input_binding_summary(i, key, sizeof key, pad, sizeof pad);
+                text(&c, px + 14, ry, input_button_name(i), col, 1);
+                text(&c, px + 66, ry, key, col, 1);
+                text(&c, px + 142, ry, pad, col, 1);
+            } else text(&c, px + 14, ry, i == input_button_count() ? "RESET TO DEFAULTS" : "BACK", col, 1);
+        }
+        if (ctl_scroll > 0) text(&c, px + pw - 20, py + 28, "[", GOLD, 1);
+        if (ctl_scroll + CTL_VISIBLE < n) text(&c, px + pw - 20, py + 41 + CTL_VISIBLE * 14 - 2, "]", GOLD, 1);
+        text(&c, px + 10, py + ph - 16, ctl_mode == 2 ? "" : "A: CHANGE   B: BACK", DIM, 1);
+        if (ctl_mode == 2) {
+            rect(&c, px + 14, py + 62, pw - 28, 62, 0xFF0C1030); frame(&c, px + 14, py + 62, pw - 28, 62, GOLD);
+            char t[48]; snprintf(t, sizeof t, "BINDING %s", input_button_name(ctl_sel));
+            text(&c, px + (pw - text_w(t, 1)) / 2, py + 72, t, GOLD, 1);
+            text(&c, px + (pw - text_w("PRESS A KEY OR PAD BUTTON", 1)) / 2, py + 90, "PRESS A KEY OR PAD BUTTON", TXT, 1);
+            text(&c, px + (pw - text_w("ESC: CANCEL", 1)) / 2, py + 106, "ESC: CANCEL", DIM, 1);
+        }
+        return;
+    }
     text(&c, px + (pw - text_w("OPTIONS", 2)) / 2, py + 9, "OPTIONS", GOLD, 2);
 
     if (!custom_mode) {
@@ -168,7 +226,7 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 text(&c, cx - vw / 2, ry, val, TXT, 1);
             }
         }
-        text(&c, px + 10, py + ph - 16, sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: CLOSE" : "</>: CHANGE   B: CLOSE", DIM, 1);
+        text(&c, px + 10, py + ph - 16, sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: CLOSE" : sel == ROW_CONTROLS ? "A: OPEN   B: CLOSE" : sel >= ROW_RESET ? "A: SELECT   B: CLOSE" : "</>: CHANGE   B: CLOSE", DIM, 1);
     } else {
         char t[48]; snprintf(t, sizeof t, "CUSTOM %s", custom_which ? "SHORTS" : "GLOVES");
         text(&c, px + 14, py + 28, t, TXT, 1);

@@ -274,6 +274,7 @@ int main(int argc, char **argv) {
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                if (menu_capturing() && e.key.keysym.sym != SDLK_ESCAPE) continue;    /* the key is for the controls screen */
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: if (menu_active()) esc_pressed = 1; else running = 0; break;
                 case SDLK_p: paused = !paused; break;
@@ -298,8 +299,8 @@ int main(int argc, char **argv) {
             }
         }
         fast = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB];
-        int mh = input_menu_held();                       /* F1 / gamepad Home: open or close the options menu */
-        if (mh && !menu_prev) {
+        int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1];   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
+        if (mh && !menu_prev && !menu_capturing()) {
             if (menu_active()) menu_close(); else { menu_open(); if (adev) SDL_ClearQueuedAudio(adev); }
         }
         menu_prev = mh;

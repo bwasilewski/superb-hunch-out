@@ -11,6 +11,7 @@
 void menu_open(void);
 void menu_close(void);
 int menu_active(void);
+int menu_capturing(void);        /* true while the controls screen waits for a key press; hotkeys should be ignored */
 
 enum { MENU_COLORS_CHANGED = 1, MENU_VIDEO_CHANGED = 2 };
 

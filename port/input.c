@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* SNES $4218 bit layout */
 enum { B_B = 0x8000, B_Y = 0x4000, B_SEL = 0x2000, B_START = 0x1000, B_UP = 0x0800, B_DOWN = 0x0400,
@@ -122,6 +123,7 @@ static void default_path(char *out, size_t n) {
     else snprintf(out, n, "input.cfg");
 }
 
+static char cfg_used[1024];
 static SDL_GameController *gc;
 static SDL_Joystick *joy;
 static SDL_JoystickID dev_id = -1;
@@ -147,6 +149,7 @@ int input_init(const char *path) {
     char def[1024], *p = (char *)path;
     int loaded = 0;
     if (!p) { default_path(def, sizeof def); p = def; }
+    snprintf(cfg_used, sizeof cfg_used, "%s", p);
     FILE *f = fopen(p, "rb");
     if (f) {
         fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
@@ -293,4 +296,132 @@ void input_list_pads(void) {
         printf("\n");
     }
     if (!n) printf("  (none: check the controller is connected, and for Bluetooth that it is bonded, not just paired)\n");
+}
+
+
+/* ---------------------------------------------------------------- rebinding */
+
+int input_button_count(void) { return NBTN + 1; }
+const char *input_button_name(int i) { return i < NBTN ? snes_buttons[i].name : "menu"; }
+
+static void *slot(int i) { return i < NBTN ? (void *)&map[i] : (void *)&menu_map; }
+typedef struct { Binding b[MAXB]; int n; } BindList;
+
+static void binding_text(Binding b, char *out, size_t n) {
+    if (b.kind == K_KEY) snprintf(out, n, "key:%s", SDL_GetScancodeName((SDL_Scancode)b.code));
+    else if (b.kind == K_PAD) snprintf(out, n, "pad:%s", pad_names[b.code]);
+    else if (b.code == JOY_HAT_UP) snprintf(out, n, "joy:hat-up");
+    else if (b.code == JOY_HAT_DOWN) snprintf(out, n, "joy:hat-down");
+    else if (b.code == JOY_HAT_LEFT) snprintf(out, n, "joy:hat-left");
+    else if (b.code == JOY_HAT_RIGHT) snprintf(out, n, "joy:hat-right");
+    else snprintf(out, n, "joy:%d", b.code);
+}
+
+static void save_config(void) {
+    if (!cfg_used[0]) return;
+    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_used);
+    char *sl = strrchr(dir, '/');
+    if (sl && sl != dir) {
+        *sl = 0;
+        for (char *q = dir + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(dir, 0755); *q = '/'; }
+        mkdir(dir, 0755);
+    }
+    FILE *f = fopen(cfg_used, "w");
+    if (!f) { fprintf(stderr, "input: cannot write %s\n", cfg_used); return; }
+    fprintf(f, "# Super Punch-Out!! input bindings (written by the in-game controls screen).\n"
+               "# See build/port/spo --dump-input-config for the full list of names.\n\n");
+    for (int i = 0; i <= NBTN; i++) {
+        BindList *l = slot(i);
+        fprintf(f, "%-7s = ", input_button_name(i));
+        for (int j = 0; j < l->n; j++) { char t[64]; binding_text(l->b[j], t, sizeof t); fprintf(f, "%s%s", j ? ", " : "", t); }
+        fprintf(f, "\n");
+    }
+    fclose(f);
+}
+
+void input_binding_summary(int i, char *key, size_t nk, char *pad, size_t np) {
+    BindList *l = slot(i);
+    key[0] = pad[0] = 0;
+    int nkey = 0, npad = 0;
+    for (int j = 0; j < l->n; j++) {
+        Binding b = l->b[j];
+        /* show only the gamepad bindings that apply to the connected device (mapped pad: pad:, raw joystick: joy:) */
+        if (b.kind == K_JOY && !(joy && !gc)) continue;
+        if (b.kind == K_PAD && joy && !gc) continue;
+        char *dst = b.kind == K_KEY ? key : pad; size_t cap = b.kind == K_KEY ? nk : np;
+        int *cnt = b.kind == K_KEY ? &nkey : &npad;
+        if (*cnt == 0) {
+            if (b.kind == K_KEY) snprintf(dst, cap, "%s", SDL_GetScancodeName((SDL_Scancode)b.code));
+            else if (b.kind == K_PAD) snprintf(dst, cap, "%s", pad_names[b.code]);
+            else if (b.code >= 1000) snprintf(dst, cap, "hat %s", b.code == JOY_HAT_UP ? "up" : b.code == JOY_HAT_DOWN ? "down" : b.code == JOY_HAT_LEFT ? "left" : "right");
+            else snprintf(dst, cap, "button %d", b.code);
+        }
+        (*cnt)++;
+    }
+    /* a "+" marks that there are more bindings than the one shown */
+    if (nkey > 1 && strlen(key) + 2 < nk) strcat(key, "+");
+    if (npad > 1 && strlen(pad) + 2 < np) strcat(pad, "+");
+}
+
+static uint8_t cap_key[SDL_NUM_SCANCODES], cap_pad[P_COUNT], cap_joy[300];
+static int cap_dirs[4];
+
+static void capture_state(int *any_held) {
+    const uint8_t *k = SDL_GetKeyboardState(NULL);
+    memcpy(cap_key, k, sizeof cap_key);
+    for (int i = 0; i < P_COUNT; i++) cap_pad[i] = (uint8_t)pad_source(i);
+    for (int i = 0; i < 256; i++) cap_joy[i] = (uint8_t)joy_source(i);
+    for (int i = 0; i < 4; i++) cap_dirs[i] = joy_source(JOY_HAT_UP + i);
+    (void)any_held;
+}
+void input_capture_begin(void) { capture_state(NULL); }
+
+/* replace all bindings of one kind in a button's list with a single new one */
+static void bind_replace(int button, int kind_a, int kind_b, Binding nb) {
+    BindList *l = slot(button), out = { { {0} }, 0 };
+    for (int j = 0; j < l->n; j++) if (l->b[j].kind != kind_a && l->b[j].kind != kind_b) out.b[out.n++] = l->b[j];
+    if (out.n < MAXB) out.b[out.n++] = nb;
+    *l = out;
+}
+
+int input_capture_poll(int button) {
+    const uint8_t *k = SDL_GetKeyboardState(NULL);
+    int hit = 0;
+    for (int sc = 1; sc < SDL_NUM_SCANCODES && !hit; sc++) {
+        int now = k[sc], was = cap_key[sc];
+        cap_key[sc] = (uint8_t)now;
+        if (now && !was) {
+            if (sc == SDL_SCANCODE_ESCAPE) return -1;
+            bind_replace(button, K_KEY, K_KEY, (Binding){ K_KEY, sc });
+            hit = 1;
+        }
+    }
+    if (!hit && gc) {
+        for (int i = 0; i < P_COUNT && !hit; i++) {
+            int now = pad_source(i), was = cap_pad[i];
+            cap_pad[i] = (uint8_t)now;
+            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_PAD, i }); hit = 1; }
+        }
+    } else if (!hit && joy) {
+        for (int i = 0; i < 256 && !hit; i++) {
+            int now = joy_source(i), was = cap_joy[i];
+            cap_joy[i] = (uint8_t)now;
+            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_JOY, i }); hit = 1; }
+        }
+        for (int d = 0; d < 4 && !hit; d++) {
+            int now = joy_source(JOY_HAT_UP + d), was = cap_dirs[d];
+            cap_dirs[d] = now;
+            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_JOY, JOY_HAT_UP + d }); hit = 1; }
+        }
+    }
+    if (hit) save_config();
+    return hit;
+}
+
+void input_reset_bindings(void) {
+    char *d = strdup(default_cfg);
+    memset(map, 0, sizeof map); memset(&menu_map, 0, sizeof menu_map);
+    parse_cfg(d, "built-in defaults");
+    free(d);
+    save_config();
 }
