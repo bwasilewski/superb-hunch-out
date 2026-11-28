@@ -5,3 +5,5 @@ tools/cc65/
 extracted/
 *.sfc
 *.smc
+__pycache__/
+*.pyc
