@@ -110,15 +110,15 @@ static int bg_art_extent_scan(const Ppu *p, int n, int bpp, int *lo, int *hi, in
 }
 
 /* Widescreen scroll for a backdrop that has real edges (the ring panorama): keep the wide view
-   inside the artwork by sliding the backdrop, instead of showing past its ends. Only done when the
-   original 256-pixel view is itself inside the artwork. */
+   inside the artwork by sliding the backdrop, instead of showing past its ends. */
 static int pan_hofs(const Ppu *p, int n, int bpp, int y, int ex) {
-    static int lo, hi, mw, full = 1, have;
-    if (y == 0 || !have) { full = !bg_art_extent_scan(p, n, bpp, &lo, &hi, &mw); have = 1; }   /* once per frame */
+    static int lo, hi, mw, full = 1, last_y = 1 << 30;
+    if (y <= last_y) {                                              /* first line of a new frame */
+        full = !bg_art_extent_scan(p, n, bpp, &lo, &hi, &mw);
+    }
+    last_y = y;
     if (full) return p->hofs[n];
-    int h = p->hofs[n] % mw;
-    if (h < lo || h + 255 > hi) return p->hofs[n];               /* the game's own view already hits an end */
-    int nh = h;
+    int h = p->hofs[n] % mw, nh = h;
     if (h - ex < lo) nh = lo + ex;
     if (nh + 255 + ex > hi) nh = hi - 255 - ex;
     if (nh - ex < lo) nh = (lo + hi) / 2 - 127;                   /* artwork narrower than the wide view: centre it */
