@@ -23,6 +23,9 @@ int menu_update(uint16_t pad, int esc);
 /* Draw the menu into 'ov' (w*h ARGB pixels). The buffer is cleared first; untouched pixels stay transparent. */
 void menu_draw(uint32_t *ov, int w, int h);
 
+/* A small text banner in the top-left corner (cleared first), e.g. "<< REWIND". */
+void menu_draw_banner(uint32_t *ov, int w, int h, const char *txt);
+
 /* Alpha-blend an overlay (as drawn by menu_draw) over a frame, in place; for screenshots/tests. */
 void menu_composite(uint32_t *fb, const uint32_t *ov, int count);
 

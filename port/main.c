@@ -16,6 +16,7 @@
 #include "menu.h"
 #include "settings.h"
 #include "filter.h"
+#include "rewind.h"
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -50,6 +51,7 @@ static void apply_video(void) {
     SDL_RenderSetIntegerScale(ren, settings.integer_scale ? SDL_TRUE : SDL_FALSE);
     if (W != last_w && !fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
     last_w = W;
+    rewind_configure(settings.rewind);
 }
 static void present_picture(void) {
     const uint32_t *src = fb;
@@ -116,6 +118,19 @@ static void redraw_last_frame(void) {
     snes.audio_n = 0;
 }
 
+/* One rewind step (2 frames back): restore that machine state and run a frame so the picture shows it. */
+static Snes rwbuf;
+static int rewind_back(int frames) {
+    if (rewind_step(&rwbuf, frames) == 0) return 0;
+    Snes keep = snes;
+    restore_from(&rwbuf, &keep);
+    snes.joy[0] = 0;
+    snapshot();                                       /* the menu / redraw baseline is this state */
+    snes_run_frame(&snes);
+    snes.audio_n = 0;
+    return 1;
+}
+
 static int state_load(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
@@ -127,6 +142,7 @@ static int state_load(const char *path) {
     if (!ok) { snes = keep; return 0; }
     Snes loaded = snes;
     restore_from(&loaded, &keep);
+    rewind_reset();                                   /* the history no longer leads to this state */
     return 1;
 }
 
@@ -137,8 +153,8 @@ int main(int argc, char **argv) {
     const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
     int vsync = 0, interp = 0, nosound = 0; long frames = -1;
-    int cli_wide = -1, cli_filter = -1, cli_integer = -1;     /* command-line overrides of the saved video settings */
-    const char *video_cfg = NULL, *filter_shot = NULL;
+    int cli_wide = -1, cli_filter = -1, cli_integer = -1, cli_rewind = -1, rewind_shot_steps = 0;     /* command-line overrides of the saved video settings */
+    const char *video_cfg = NULL, *filter_shot = NULL, *rewind_shot = NULL;
     scale = 3; par = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -153,6 +169,8 @@ int main(int argc, char **argv) {
             cli_filter = filter_parse(argv[++i]);
             if (cli_filter < 0) { fprintf(stderr, "unknown filter '%s' (nearest, smooth, sharp, scanlines, crt)\n", argv[i]); return 1; }
         }
+        else if (!strcmp(argv[i], "--rewind") && i + 1 < argc) cli_rewind = atoi(argv[++i]);     /* seconds of history, 0 = off */
+        else if (!strcmp(argv[i], "--rewind-shot") && i + 2 < argc) { rewind_shot_steps = atoi(argv[++i]); rewind_shot = argv[++i]; }   /* headless test: go back N steps, save a picture */
         else if (!strcmp(argv[i], "--integer-scale")) cli_integer = 1;
         else if (!strcmp(argv[i], "--no-integer-scale")) cli_integer = 0;
         else if (!strcmp(argv[i], "--video-config") && i + 1 < argc) video_cfg = argv[++i];
@@ -214,7 +232,7 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -223,6 +241,8 @@ int main(int argc, char **argv) {
     if (cli_wide >= 0) settings.widescreen = cli_wide;
     if (cli_filter >= 0) settings.filter = cli_filter;
     if (cli_integer >= 0) settings.integer_scale = cli_integer;
+    if (cli_rewind >= 0) settings.rewind = cli_rewind;
+    rewind_init(sizeof snes);
     {   /* picture width that gives the target display aspect, given the pixel aspect (8:7 with --par) */
         double want = 224.0 * wide_a / wide_b * (par ? 7.0 / 8.0 : 1.0);
         int ex = (int)((want - 256) / 2 + 0.5);
@@ -304,15 +324,21 @@ int main(int argc, char **argv) {
             if (menu_active()) menu_close(); else { menu_open(); if (adev) SDL_ClearQueuedAudio(adev); }
         }
         menu_prev = mh;
+        int rewinding = 0;
         if (menu_active()) {
             int mc = menu_update(input_poll(), esc_pressed);
             if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */
             if (mc & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }   /* a new width needs the frame drawn again */
+        } else if (!paused && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
+            rewinding = rewind_back(2);                 /* hold to run backwards, 2x real time */
+            if (adev) SDL_ClearQueuedAudio(adev);
+            fps_frames++;
         } else if (!paused) {
             snes.joy[0] = input_poll();
             int runs = fast ? 4 : 1;
             while (runs--) {
                 snapshot();
+                rewind_record(&snap);
                 snes_run_frame(&snes); frame++; fps_frames++;
                 if (adev && !muted && !fast && snes.audio_n) {
                     Uint32 queued = SDL_GetQueuedAudioSize(adev);
@@ -326,8 +352,12 @@ int main(int argc, char **argv) {
         present_picture();
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
-        if (menu_active()) {
-            menu_draw(ovl, W, H);
+        if (menu_active() || rewinding) {
+            if (menu_active()) menu_draw(ovl, W, H);
+            else {
+                char b[32]; snprintf(b, sizeof b, "<< REWIND %d.%d", rewind_frames_available() / 60, rewind_frames_available() % 60 * 10 / 60);
+                menu_draw_banner(ovl, W, H, b);
+            }
             SDL_UpdateTexture(otex, NULL, ovl, W * 4);
             SDL_RenderCopy(ren, otex, NULL, NULL);
         }
@@ -368,6 +398,11 @@ int main(int argc, char **argv) {
         SDL_Surface *ms = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
         SDL_SaveBMP(ms, menu_shot); SDL_FreeSurface(ms);
     }
+    if (rewind_shot) {                                  /* headless test: step back and save what the game then shows */
+        for (int k = 0; k < rewind_shot_steps; k++) if (!rewind_back(2)) { fprintf(stderr, "rewind: only %d steps of history\n", k); break; }
+        SDL_Surface *rs = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+        SDL_SaveBMP(rs, rewind_shot); SDL_FreeSurface(rs);
+    }
     if (filter_shot) {
         filter_apply(settings.filter, fb, W, H, fbig);
         SDL_Surface *fs = SDL_CreateRGBSurfaceFrom(fbig, W * cur_k, H * cur_k, 32, W * cur_k * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
@@ -382,7 +417,7 @@ int main(int argc, char **argv) {
         printf("%ld frames in %.2fs = %.1f fps (recomp blocks=%llu, interp steps=%llu)\n", frame, secs, frame / secs,
                recomp_blocks_run, recomp_interp_steps);
     }
-    sram_save(srm);
+    if (frames < 0) sram_save(srm);                     /* only real play writes the save file; headless test runs (--frames) must not clobber it */
     if (adev) SDL_CloseAudioDevice(adev);
     input_shutdown();
     SDL_DestroyTexture(otex); SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();

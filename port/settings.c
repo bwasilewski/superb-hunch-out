@@ -5,7 +5,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-Settings settings = { FILTER_SHARP, 1, 0 };
+Settings settings = { FILTER_SHARP, 1, 0, 20 };
 static char cfg_file[1024];
 
 static const char *names[FILTER_COUNT] = { "nearest", "smooth", "sharp", "scanlines", "crt" };
@@ -51,6 +51,9 @@ void settings_init(const char *path) {
             if (v < 0) fprintf(stderr, "%s:%d: unknown filter '%s'\n", cfg_file, ln, val); else settings.filter = v;
         } else if (!strcmp(key, "widescreen")) {
             if (!parse_bool(val, &settings.widescreen)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln);
+        } else if (!strcmp(key, "rewind")) {
+            char *end; long v = strtol(val, &end, 10);
+            if (end == val || *end || v < 0 || v > 120) fprintf(stderr, "%s:%d: rewind must be 0-120 seconds\n", cfg_file, ln); else settings.rewind = (int)v;
         } else if (!strcmp(key, "integer_scale")) {
             if (!parse_bool(val, &settings.integer_scale)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln);
         }
@@ -72,7 +75,8 @@ void settings_save(void) {
     if (!f) { fprintf(stderr, "settings: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Video settings (also changeable in the F1 menu).\n"
                "# filter: nearest | smooth | sharp | scanlines | crt\n"
-               "filter = %s\nwidescreen = %s\ninteger_scale = %s\n",
-            filter_name(settings.filter), settings.widescreen ? "on" : "off", settings.integer_scale ? "on" : "off");
+               "# rewind: seconds of history to keep (0 = off)\n"
+               "filter = %s\nwidescreen = %s\ninteger_scale = %s\nrewind = %d\n",
+            filter_name(settings.filter), settings.widescreen ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind);
     fclose(f);
 }

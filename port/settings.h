@@ -3,13 +3,14 @@
  *     filter = crt            nearest | smooth | sharp | scanlines | crt
  *     widescreen = on         on | off   (16:9 picture; off = the original 4:3)
  *     integer_scale = off     on | off   (only whole-number scale factors, with black borders)
+ *     rewind = 20             seconds of history kept for rewinding (0 = off)
  */
 #ifndef SPO_SETTINGS_H
 #define SPO_SETTINGS_H
 
 typedef enum { FILTER_NEAREST, FILTER_SMOOTH, FILTER_SHARP, FILTER_SCANLINES, FILTER_CRT, FILTER_COUNT } Filter;
 
-typedef struct { int filter, widescreen, integer_scale; } Settings;
+typedef struct { int filter, widescreen, integer_scale, rewind; } Settings;      /* rewind: seconds of history, 0 = off */
 extern Settings settings;
 
 void settings_init(const char *path);      /* defaults, then the file (NULL = standard location) */

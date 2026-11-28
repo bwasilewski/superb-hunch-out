@@ -11,8 +11,8 @@
  *                          righttrigger back start guide leftstick rightstick
  *                          dpup dpdown dpleft dpright lsup lsdown lsleft lsright (left stick)
  *   joy:<n>                raw button number, for controllers SDL has no mapping for
- * A button listed in the file replaces its default bindings. "menu" is an extra entry (opens the
- * in-game options menu) that uses the same binding syntax.
+ * A button listed in the file replaces its default bindings. "menu" (opens the in-game options menu) and "rewind"
+ * (hold to run the game backwards) are extra entries with the same binding syntax.
  */
 #ifndef SPO_INPUT_H
 #define SPO_INPUT_H
@@ -30,9 +30,11 @@ uint16_t input_poll(void);
 
 /* True while the "menu" binding is held (key:F1 / pad:guide / pad:rightstick by default). */
 int input_menu_held(void);
+/* True while the "rewind" binding is held (key:Backspace / pad:lefttrigger by default). */
+int input_rewind_held(void);
 
 /* ---- rebinding (used by the in-game controls screen) ----
-   Buttons 0..11 are the SNES buttons (up down left right b a y x l r select start); 12 is "menu". */
+   Buttons 0..11 are the SNES buttons (up down left right b a y x l r select start); 12 is "menu", 13 "rewind". */
 int input_button_count(void);
 const char *input_button_name(int i);
 /* Text for a button's current keyboard and gamepad bindings, all of them joined with "/" (e.g. "Z", "DPLEFT/LSLEFT"). */

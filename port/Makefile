@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/filter.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/filter.o $(OBJ)/rewind.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -42,6 +42,9 @@ $(OBJ)/settings.o: settings.c
 $(OBJ)/filter.o: filter.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/rewind.o: rewind.c rewind.h
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/runtime.o: runtime.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -69,3 +72,11 @@ $(BUILD)/input_capture_test: tests/input_capture_test.c input.c input.h
 test-input: $(BUILD)/input_capture_test
 	$(BUILD)/input_capture_test
 .PHONY: test-input
+
+# rewind history test against the real emulator (skips if the ROM is missing)
+$(BUILD)/rewind_test: tests/rewind_test.c rewind.c rewind.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/rewind_test.c rewind.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
+test-rewind: $(BUILD)/rewind_test
+	$(BUILD)/rewind_test ../baserom/spo_usa.sfc
+.PHONY: test-rewind
