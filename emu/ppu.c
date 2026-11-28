@@ -41,8 +41,10 @@ void ppu_write(Ppu *p, uint16_t reg, uint8_t v) {
     case 0x210C: p->bgnba[1] = v; break;
     case 0x210D: case 0x210F: case 0x2111: case 0x2113: {
         int n = (reg - 0x210D) >> 1;
-        p->hofs[n] = ((v << 8) | (p->scroll_latch & ~7) | ((p->hofs[n] >> 8) & 7)) & 0x3FF;
+        /* bits 3-9 follow the shared BG-scroll latch, bits 0-2 the previous byte written to any BGnHOFS */
+        p->hofs[n] = ((v << 8) | (p->scroll_latch & ~7) | (p->hscroll_latch & 7)) & 0x3FF;
         p->scroll_latch = v;
+        p->hscroll_latch = v;
     } break;
     case 0x210E: case 0x2110: case 0x2112: case 0x2114: {
         int n = (reg - 0x210E) >> 1;
