@@ -11,7 +11,8 @@
  *                          righttrigger back start guide leftstick rightstick
  *                          dpup dpdown dpleft dpright lsup lsdown lsleft lsright (left stick)
  *   joy:<n>                raw button number, for controllers SDL has no mapping for
- * A button listed in the file replaces its default bindings.
+ * A button listed in the file replaces its default bindings. "menu" is an extra entry (opens the
+ * in-game options menu) that uses the same binding syntax.
  */
 #ifndef SPO_INPUT_H
 #define SPO_INPUT_H
@@ -26,6 +27,9 @@ void input_dump_defaults(FILE *out);
 
 /* Current SNES pad state (bit layout of $4218). */
 uint16_t input_poll(void);
+
+/* True while the "menu" binding is held (key:F1 / pad:guide / pad:rightstick by default). */
+int input_menu_held(void);
 
 /* Call for SDL_JOYDEVICEADDED / SDL_JOYDEVICEREMOVED events. */
 void input_device_event(const SDL_Event *e);

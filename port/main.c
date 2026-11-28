@@ -4,7 +4,7 @@
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
  *        (remappable: see input.h and --dump-input-config)
- *        F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        F1 / gamepad Home = colour menu, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -13,6 +13,7 @@
 #include "runtime.h"
 #include "input.h"
 #include "colors.h"
+#include "menu.h"
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -20,6 +21,7 @@
 
 static Snes snes;
 static uint32_t fb[MAXW * H];
+static uint32_t ovl[MAXW * H];                    /* menu overlay (ARGB, alpha-blended over fb) */
 
 static uint8_t *load_file(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
@@ -56,6 +58,30 @@ static void state_save(const char *path) {
     fwrite(&snes, sizeof snes, 1, f);
     fclose(f);
 }
+/* Copy a machine image into 'snes', keeping this process's host pointers. */
+static void restore_from(const Snes *src, const Snes *keep) {
+    memcpy(&snes, src, sizeof snes);
+    snes.rom = keep->rom; snes.rom_size = keep->rom_size; snes.fb = keep->fb; snes.step = keep->step;
+    snes.on_write = keep->on_write; snes.user = keep->user;
+    snes.cpu.read = keep->cpu.read; snes.cpu.write = keep->cpu.write; snes.cpu.on_insn = keep->cpu.on_insn;
+    snes.cpu.ctx = &snes;
+}
+
+/* The machine as it was before the last frame ran, so the frame can be redrawn (e.g. after a colour
+   change in the menu) without advancing the game. */
+static Snes snap;
+static uint16_t snap_joy;
+static int snap_valid;
+static void snapshot(void) { memcpy(&snap, &snes, sizeof snes); snap_joy = snes.joy[0]; snap_valid = 1; }
+static void redraw_last_frame(void) {
+    if (!snap_valid) return;
+    Snes keep = snes;
+    restore_from(&snap, &keep);
+    snes.joy[0] = snap_joy;
+    snes_run_frame(&snes);
+    snes.audio_n = 0;
+}
+
 static int state_load(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
@@ -65,16 +91,15 @@ static int state_load(const char *path) {
     int ok = fread(&snes, sizeof snes, 1, f) == 1;
     fclose(f);
     if (!ok) { snes = keep; return 0; }
-    snes.rom = keep.rom; snes.rom_size = keep.rom_size; snes.fb = keep.fb; snes.step = keep.step;
-    snes.on_write = keep.on_write; snes.user = keep.user;
-    snes.cpu.read = keep.cpu.read; snes.cpu.write = keep.cpu.write; snes.cpu.on_insn = keep.cpu.on_insn;
-    snes.cpu.ctx = &snes;
+    Snes loaded = snes;
+    restore_from(&loaded, &keep);
     return 1;
 }
 
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
     int list_pads = 0, test_input = 0;
+    const char *menu_shot = NULL, *menu_keys = "";
     const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9), 0 = off */
     int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
@@ -102,6 +127,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--shorts") && i + 1 < argc) shorts_arg = argv[++i];
         else if (!strcmp(argv[i], "--colors-config") && i + 1 < argc) colors_cfg = argv[++i];
         else if (!strcmp(argv[i], "--list-colors")) { colors_list_presets(); return 0; }
+        else if (!strcmp(argv[i], "--menu-shot") && i + 1 < argc) menu_shot = argv[++i];     /* headless: open the menu, press MENU_KEYS, save a screenshot */
+        else if (!strcmp(argv[i], "--menu-keys") && i + 1 < argc) menu_keys = argv[++i];    /* e.g. "drra" = Down Right Right A (u d l r a b) */
         else if (!strcmp(argv[i], "--list-pads")) list_pads = 1;
         else if (!strcmp(argv[i], "--test-input")) test_input = 1;
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
@@ -142,7 +169,7 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -177,6 +204,8 @@ int main(int argc, char **argv) {
     SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    SDL_Texture *otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
     input_init(input_cfg);
     colors_init(colors_cfg, gloves_arg, shorts_arg);
 
@@ -192,16 +221,18 @@ int main(int argc, char **argv) {
     int audio_started = 0;
     const Uint32 frame_bytes = 534 * 4;
     long frame = 0;
+    int menu_prev = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
     while (running && (frames < 0 || frame < frames)) {
         SDL_Event e;
+        int esc_pressed = 0;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 switch (e.key.keysym.sym) {
-                case SDLK_ESCAPE: running = 0; break;
+                case SDLK_ESCAPE: if (menu_active()) esc_pressed = 1; else running = 0; break;
                 case SDLK_p: paused = !paused; break;
                 case SDLK_F6: colors_cycle(0, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* gloves colour */
                 case SDLK_F7: colors_cycle(1, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* shorts colour */
@@ -209,8 +240,10 @@ int main(int argc, char **argv) {
                     widescreen = !widescreen;
                     ppu_wide_extra = widescreen ? (wide_extra ? wide_extra : 71) : 0;
                     W = ppu_line_width();
-                    SDL_DestroyTexture(tex);
+                    SDL_DestroyTexture(tex); SDL_DestroyTexture(otex);
                     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+                    otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+                    SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
                     SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
                     if (!fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
                     break;
@@ -226,10 +259,18 @@ int main(int argc, char **argv) {
             }
         }
         fast = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB];
-        if (!paused) {
+        int mh = input_menu_held();                       /* F1 / gamepad Home: open or close the options menu */
+        if (mh && !menu_prev) {
+            if (menu_active()) menu_close(); else { menu_open(); if (adev) SDL_ClearQueuedAudio(adev); }
+        }
+        menu_prev = mh;
+        if (menu_active()) {
+            if (menu_update(input_poll(), esc_pressed)) redraw_last_frame();     /* live preview of the new colours */
+        } else if (!paused) {
             snes.joy[0] = input_poll();
             int runs = fast ? 4 : 1;
             while (runs--) {
+                snapshot();
                 snes_run_frame(&snes); frame++; fps_frames++;
                 if (adev && !muted && !fast && snes.audio_n) {
                     Uint32 queued = SDL_GetQueuedAudioSize(adev);
@@ -243,6 +284,11 @@ int main(int argc, char **argv) {
         SDL_UpdateTexture(tex, NULL, fb, W * 4);
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
+        if (menu_active()) {
+            menu_draw(ovl, W, H);
+            SDL_UpdateTexture(otex, NULL, ovl, W * 4);
+            SDL_RenderCopy(ren, otex, NULL, NULL);
+        }
         SDL_RenderPresent(ren);
 
         uint64_t now = SDL_GetPerformanceCounter();
@@ -262,6 +308,23 @@ int main(int argc, char **argv) {
             } else if ((double)now - next > 0.1 * freq) next = (double)now;   /* fell behind: resync */
         } else next = (double)SDL_GetPerformanceCounter();
     }
+    if (menu_shot) {                                    /* scripted menu run for headless tests */
+        menu_open();
+        menu_update(0, 0);                              /* settle the edge detector */
+        for (const char *k = menu_keys; *k; k++) {
+            static const struct { char key; uint16_t bit; } kb[] = { {'u',0x0800}, {'d',0x0400}, {'l',0x0200}, {'r',0x0100}, {'a',0x0080}, {'b',0x8000} };
+            for (unsigned i = 0; i < sizeof kb / sizeof *kb; i++)
+                if (kb[i].key == *k) {
+                    int ch = menu_update(kb[i].bit, 0);
+                    menu_update(0, 0);
+                    if (ch) redraw_last_frame();
+                }
+        }
+        menu_draw(ovl, W, H);
+        menu_composite(fb, ovl, W * H);
+        SDL_Surface *ms = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+        SDL_SaveBMP(ms, menu_shot); SDL_FreeSurface(ms);
+    }
     if (bmp) {
         SDL_Surface *s = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
         SDL_SaveBMP(s, bmp); SDL_FreeSurface(s);
@@ -274,6 +337,6 @@ int main(int argc, char **argv) {
     sram_save(srm);
     if (adev) SDL_CloseAudioDevice(adev);
     input_shutdown();
-    SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
+    SDL_DestroyTexture(otex); SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
     return 0;
 }

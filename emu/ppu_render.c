@@ -40,6 +40,16 @@ static uint16_t recolor(uint16_t orig, uint16_t target) {
     return (uint16_t)(R | G << 5 | B << 10);
 }
 
+/* The four original shades of each ramp (RGB555), darkest first: 0 = gloves, 1 = shorts. Used to
+   preview a recolour: out[] gets the shades the game would show for 'target' (-1 = the originals). */
+void ppu_recolor_ramp(int which, int target, uint16_t out[4]) {
+    static const uint16_t orig[2][4] = {
+        { 2 | 7 << 5, 2 | 14 << 5, 7 | 20 << 5 | 4 << 10, 15 | 28 << 5 | 12 << 10 },        /* gloves: greens */
+        { 4 << 10, 1 | 9 << 10, 7 | 8 << 5 | 16 << 10, 15 | 17 << 5 | 25 << 10 },           /* shorts: blues */
+    };
+    for (int i = 0; i < 4; i++) out[i] = target < 0 ? orig[which][i] : recolor(orig[which][i], (uint16_t)target);
+}
+
 /* CGRAM colour with the player recolouring applied (only on the fight/title screen layout). */
 static uint16_t cg(const Ppu *p, int idx) {
     static uint16_t src[256], dst[256];

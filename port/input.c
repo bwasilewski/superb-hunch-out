@@ -29,7 +29,7 @@ static const char *pad_names[P_COUNT] = {
 enum { K_KEY, K_PAD, K_JOY };
 typedef struct { int kind, code; } Binding;
 #define MAXB 8
-static struct { Binding b[MAXB]; int n; } map[12];
+static struct { Binding b[MAXB]; int n; } map[12], menu_map;
 
 static const char *default_cfg =
     "up     = key:Up,           pad:dpup,    pad:lsup,    joy:hat-up\n"
@@ -43,7 +43,8 @@ static const char *default_cfg =
     "l      = key:Q,            pad:leftshoulder,  joy:4\n"
     "r      = key:W,            pad:rightshoulder, joy:5\n"
     "select = key:Right Shift,  pad:back,    joy:6\n"
-    "start  = key:Return,       pad:start,   joy:7\n";
+    "start  = key:Return,       pad:start,   joy:7\n"
+    "menu   = key:F1,           pad:guide,   pad:rightstick\n";
 
 /* raw-joystick direction pseudo-buttons (joy:hat-up etc.) */
 #define JOY_HAT_UP 1000
@@ -85,7 +86,7 @@ static int parse_binding(const char *tok, Binding *out) {
 
 /* Parse config text into 'map', replacing the bindings of every button it mentions. */
 static int parse_cfg(char *text, const char *what) {
-    int seen[12] = {0}, lineno = 0;
+    int seen[13] = {0}, lineno = 0;
     char *save1 = NULL;
     for (char *line = strtok_r(text, "\n", &save1); line; line = strtok_r(NULL, "\n", &save1)) {
         lineno++;
@@ -96,17 +97,19 @@ static int parse_cfg(char *text, const char *what) {
         if (!eq) { fprintf(stderr, "%s:%d: expected 'button = binding, ...'\n", what, lineno); continue; }
         *eq = 0;
         char name[32]; snprintf(name, sizeof name, "%s", line); trim(name); lower(name);
-        int bi = -1;
+        int bi = -1, is_menu = !strcmp(name, "menu");
         for (int i = 0; i < NBTN; i++) if (!strcmp(name, snes_buttons[i].name)) bi = i;
-        if (bi < 0) { fprintf(stderr, "%s:%d: unknown SNES button '%s'\n", what, lineno, name); continue; }
-        if (!seen[bi]) { map[bi].n = 0; seen[bi] = 1; }
+        if (bi < 0 && !is_menu) { fprintf(stderr, "%s:%d: unknown SNES button '%s'\n", what, lineno, name); continue; }
+        if (is_menu) bi = 12;
+        if (!seen[bi]) { (bi == 12 ? &menu_map : &map[bi])->n = 0; seen[bi] = 1; }
         char *save2 = NULL;
         for (char *tok = strtok_r(eq + 1, ",", &save2); tok; tok = strtok_r(NULL, ",", &save2)) {
             char b[96]; snprintf(b, sizeof b, "%s", tok); trim(b);
             if (!*b) continue;
             Binding bd;
             if (!parse_binding(b, &bd)) { fprintf(stderr, "%s:%d: bad binding '%s'\n", what, lineno, b); continue; }
-            if (map[bi].n < MAXB) map[bi].b[map[bi].n++] = bd;
+            if (bi == 12) { if (menu_map.n < MAXB) menu_map.b[menu_map.n++] = bd; }
+            else if (map[bi].n < MAXB) map[bi].b[map[bi].n++] = bd;
         }
     }
     return 1;
@@ -138,7 +141,7 @@ static void device_open(void) {
 
 int input_init(const char *path) {
     char *d = strdup(default_cfg);
-    memset(map, 0, sizeof map);
+    memset(map, 0, sizeof map); memset(&menu_map, 0, sizeof menu_map);
     parse_cfg(d, "built-in defaults");
     free(d);
     char def[1024], *p = (char *)path;
@@ -232,6 +235,15 @@ uint16_t input_poll(void) {
             if (on) { m |= snes_buttons[i].bit; break; }
         }
     return m;
+}
+
+int input_menu_held(void) {
+    const uint8_t *k = SDL_GetKeyboardState(NULL);
+    for (int j = 0; j < menu_map.n; j++) {
+        Binding b = menu_map.b[j];
+        if (b.kind == K_KEY ? k[b.code] : b.kind == K_PAD ? pad_source(b.code) : joy_source(b.code)) return 1;
+    }
+    return 0;
 }
 
 void input_device_event(const SDL_Event *e) {

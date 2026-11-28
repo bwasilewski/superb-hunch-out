@@ -81,6 +81,20 @@ void colors_list_presets(void) {
 }
 
 const char *colors_describe(int which) { return cur_name[which]; }
+int colors_get(int which) { return *target(which); }
+int colors_preset_count(void) { return NPRE; }
+const char *colors_preset_name(int i) { return presets[i].name; }
+int colors_preset_index(int which) {
+    for (int i = 0; i < NPRE; i++) if (!strcmp(cur_name[which], presets[i].name)) return i;
+    return -1;
+}
+void colors_set_preset(int which, int idx) { set(which, presets[idx].name, "menu"); save(); }
+void colors_set_rgb555_ex(int which, int rgb555, int do_save) {
+    char hex[16];
+    snprintf(hex, sizeof hex, "%02X%02X%02X", (rgb555 & 31) * 255 / 31, ((rgb555 >> 5) & 31) * 255 / 31, ((rgb555 >> 10) & 31) * 255 / 31);
+    set(which, hex, "menu");
+    if (do_save) save();
+}
 
 void colors_init(const char *cfg_path, const char *gloves_arg, const char *shorts_arg) {
     if (cfg_path) snprintf(cfg_file, sizeof cfg_file, "%s", cfg_path); else default_path(cfg_file, sizeof cfg_file);

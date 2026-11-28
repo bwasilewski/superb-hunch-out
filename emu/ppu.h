@@ -40,6 +40,7 @@ static inline int ppu_line_width(void) {
 
 /* Player gloves / shorts colour as RGB555, or -1 for the game's own. Render-time only. */
 extern int ppu_gloves_color, ppu_shorts_color;
+void ppu_recolor_ramp(int which, int target, uint16_t out[4]);   /* preview shades: which 0 = gloves, 1 = shorts */
 
 /* Render one scanline (0..223) into an ARGB row of ppu_line_width() pixels. */
 void ppu_render_line(Ppu *p, int y, uint32_t *out);

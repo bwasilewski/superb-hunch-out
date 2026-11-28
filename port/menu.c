@@ -1,0 +1,181 @@
+#include "menu.h"
+#include "colors.h"
+#include "ppu.h"
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
+#include "font5x7.h"
+
+enum { PAD_B = 0x8000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
+       PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
+
+enum { ROW_GLOVES, ROW_SHORTS, ROW_RESET, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "RESET BOTH", "CLOSE" };
+
+static int is_open, sel, custom_mode, custom_which, chan;
+static int ch_val[3];                              /* R, G, B in 0..31 while editing a custom colour */
+static int entry_preset, entry_rgb;                /* what to restore if the custom edit is cancelled */
+static uint16_t prev_pad;
+static int hold_bit, hold_frames;
+
+void menu_open(void) { is_open = 1; sel = 0; custom_mode = 0; prev_pad = 0xFFFF; hold_bit = 0; }
+void menu_close(void) { is_open = 0; custom_mode = 0; }
+int menu_active(void) { return is_open; }
+
+/* A press fires at once, then repeats while held. */
+static int fire(uint16_t pad, uint16_t bit) {
+    if (!(pad & bit)) { if (hold_bit == bit) hold_bit = 0; return 0; }
+    if (!(prev_pad & bit)) { hold_bit = bit; hold_frames = 0; return 1; }
+    if (hold_bit != bit) return 0;
+    hold_frames++;
+    return hold_frames >= 18 && (hold_frames - 18) % 3 == 0;
+}
+
+static void cycle_preset(int which, int dir) {
+    int n = colors_preset_count(), cur = colors_preset_index(which);
+    int next = cur < 0 ? (dir > 0 ? 0 : n - 1) : (cur + dir + n) % n;
+    colors_set_preset(which, next);
+}
+
+static void enter_custom(int which) {
+    custom_mode = 1; custom_which = which; chan = 0;
+    entry_preset = colors_preset_index(which); entry_rgb = colors_get(which);
+    int c = entry_rgb;
+    if (c < 0) {                                    /* start from the middle shade of the game's own ramp */
+        uint16_t ramp[4]; ppu_recolor_ramp(which, -1, ramp); c = ramp[2];
+    }
+    ch_val[0] = c & 31; ch_val[1] = (c >> 5) & 31; ch_val[2] = (c >> 10) & 31;
+}
+
+static int apply_custom(int save) {
+    colors_set_rgb555_ex(custom_which, ch_val[0] | ch_val[1] << 5 | ch_val[2] << 10, save);
+    return 1;
+}
+
+int menu_update(uint16_t pad, int esc) {
+    if (!is_open) return 0;
+    int changed = 0;
+    if (custom_mode) {
+        if (fire(pad, PAD_UP)) chan = (chan + 2) % 3;
+        if (fire(pad, PAD_DOWN)) chan = (chan + 1) % 3;
+        if (fire(pad, PAD_LEFT) && ch_val[chan] > 0) { ch_val[chan]--; changed = apply_custom(0); }
+        if (fire(pad, PAD_RIGHT) && ch_val[chan] < 31) { ch_val[chan]++; changed = apply_custom(0); }
+        if (fire(pad, PAD_A) || fire(pad, PAD_START)) { apply_custom(1); custom_mode = 0; }     /* accept */
+        else if (fire(pad, PAD_B) || esc) {                                                       /* cancel */
+            if (entry_preset >= 0) colors_set_preset(custom_which, entry_preset);
+            else colors_set_rgb555_ex(custom_which, entry_rgb, 1);
+            custom_mode = 0; changed = 1;
+        }
+    } else {
+        if (fire(pad, PAD_UP)) sel = (sel + ROWS - 1) % ROWS;
+        if (fire(pad, PAD_DOWN)) sel = (sel + 1) % ROWS;
+        if (sel <= ROW_SHORTS) {
+            if (fire(pad, PAD_LEFT)) { cycle_preset(sel, -1); changed = 1; }
+            if (fire(pad, PAD_RIGHT)) { cycle_preset(sel, 1); changed = 1; }
+            if (fire(pad, PAD_A) || fire(pad, PAD_START)) enter_custom(sel);
+        } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
+            if (sel == ROW_RESET) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = 1; }
+            else menu_close();
+        }
+        if (is_open && (fire(pad, PAD_B) || esc)) menu_close();
+    }
+    prev_pad = pad;
+    return changed;
+}
+
+/* ---------------------------------------------------------------- drawing */
+
+typedef struct { uint32_t *p; int w, h; } Canvas;
+
+static void rect(Canvas *c, int x, int y, int w, int h, uint32_t argb) {
+    for (int j = y; j < y + h; j++) {
+        if (j < 0 || j >= c->h) continue;
+        for (int i = x; i < x + w; i++) if (i >= 0 && i < c->w) c->p[j * c->w + i] = argb;
+    }
+}
+static void frame(Canvas *c, int x, int y, int w, int h, uint32_t argb) {
+    rect(c, x, y, w, 1, argb); rect(c, x, y + h - 1, w, 1, argb);
+    rect(c, x, y, 1, h, argb); rect(c, x + w - 1, y, 1, h, argb);
+}
+static int text_w(const char *s, int scale) { return (int)strlen(s) * 6 * scale - scale; }
+static void text(Canvas *c, int x, int y, const char *s, uint32_t argb, int scale) {
+    for (; *s; s++, x += 6 * scale) {
+        char ch = (char)toupper((unsigned char)*s);
+        for (unsigned g = 0; g < sizeof font5x7 / sizeof *font5x7; g++) {
+            if (font5x7[g].ch != ch) continue;
+            for (int r = 0; r < 7; r++)
+                for (int b = 0; b < 5; b++)
+                    if (font5x7[g].rows[r] & (1 << (4 - b))) rect(c, x + b * scale, y + r * scale, scale, scale, argb);
+            break;
+        }
+    }
+}
+static uint32_t argb555(uint16_t v) {
+    int r = (v & 31) * 255 / 31, g = ((v >> 5) & 31) * 255 / 31, b = ((v >> 10) & 31) * 255 / 31;
+    return 0xFF000000u | r << 16 | g << 8 | b;
+}
+static void ramp(Canvas *c, int x, int y, int which) {
+    uint16_t r[4]; ppu_recolor_ramp(which, colors_get(which), r);
+    for (int i = 0; i < 4; i++) {
+        rect(c, x + i * 13, y, 12, 12, 0xFF000000);
+        rect(c, x + i * 13 + 1, y + 1, 10, 10, argb555(r[i]));
+    }
+}
+
+void menu_draw(uint32_t *ov, int w, int h) {
+    memset(ov, 0, (size_t)w * h * 4);
+    if (!is_open) return;
+    Canvas c = { ov, w, h };
+    const uint32_t BG = 0xE8141830, EDGE = 0xFFB8C0FF, TXT = 0xFFFFFFFF, DIM = 0xFF9098C0, SELBG = 0xFF30386E, GOLD = 0xFFFFD040;
+    int pw = 246, ph = 132, px = (w - pw) / 2, py = (h - ph) / 2;
+    rect(&c, px, py, pw, ph, BG); frame(&c, px, py, pw, ph, EDGE); frame(&c, px + 2, py + 2, pw - 4, ph - 4, 0xFF4A5090);
+    text(&c, px + (pw - text_w("PLAYER COLORS", 2)) / 2, py + 9, "PLAYER COLORS", GOLD, 2);
+
+    if (!custom_mode) {
+        for (int i = 0; i < ROWS; i++) {
+            int ry = py + 30 + i * 18;
+            if (i == sel) rect(&c, px + 6, ry - 3, pw - 12, 16, SELBG);
+            text(&c, px + 14, ry, row_label[i], i == sel ? TXT : DIM, 1);
+            if (i <= ROW_SHORTS) {
+                char val[32];
+                int pi = colors_preset_index(i);
+                if (pi >= 0) snprintf(val, sizeof val, "%s", colors_preset_name(pi));
+                else snprintf(val, sizeof val, "CUSTOM");
+                int vw = text_w(val, 1);
+                int cx = px + 112;                                   /* value column centre */
+                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                text(&c, cx - vw / 2, ry, val, TXT, 1);
+                ramp(&c, px + pw - 14 - 51, ry - 2, i);
+            }
+        }
+        text(&c, px + 10, py + ph - 16, "</>: COLOR   A: CUSTOM   B: CLOSE", DIM, 1);
+    } else {
+        char t[48]; snprintf(t, sizeof t, "CUSTOM %s", custom_which ? "SHORTS" : "GLOVES");
+        text(&c, px + 14, py + 28, t, TXT, 1);
+        ramp(&c, px + pw - 14 - 51, py + 26, custom_which);
+        static const char *name[3] = { "RED", "GREEN", "BLUE" };
+        static const uint32_t tint[3] = { 0xFFE04848, 0xFF48D048, 0xFF5878F0 };
+        for (int i = 0; i < 3; i++) {
+            int ry = py + 52 + i * 18;
+            if (i == chan) rect(&c, px + 6, ry - 3, pw - 12, 16, SELBG);
+            text(&c, px + 14, ry, name[i], i == chan ? TXT : DIM, 1);
+            int bx = px + 70, bw = 124;
+            rect(&c, bx, ry, bw, 9, 0xFF000000);
+            rect(&c, bx + 1, ry + 1, (bw - 2) * ch_val[i] / 31, 7, tint[i]);
+            char v[8]; snprintf(v, sizeof v, "%d", ch_val[i]);
+            text(&c, bx + bw + 8, ry, v, TXT, 1);
+        }
+        text(&c, px + 10, py + ph - 16, "UP/DOWN: CHANNEL   A: OK   B: CANCEL", DIM, 1);
+    }
+}
+
+void menu_composite(uint32_t *fb, const uint32_t *ov, int count) {
+    for (int i = 0; i < count; i++) {
+        uint32_t o = ov[i], a = o >> 24;
+        if (!a) continue;
+        uint32_t f = fb[i], r = 0;
+        for (int sh = 0; sh <= 16; sh += 8)
+            r |= ((((o >> sh) & 255) * a + ((f >> sh) & 255) * (255 - a)) / 255) << sh;
+        fb[i] = 0xFF000000u | r;
+    }
+}

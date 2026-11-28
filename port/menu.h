@@ -1,0 +1,25 @@
+/* In-game options menu (player colours). Drawn into an ARGB overlay buffer that the front end blends
+ * over the game picture; driven by the same pad mask the game reads, so keyboard and gamepad both work.
+ *
+ *   Up/Down      choose a row           Left/Right   change the value (presets), or adjust a slider
+ *   A / Start    edit a custom colour   B / Esc      close (or cancel the custom colour)
+ */
+#ifndef SPO_MENU_H
+#define SPO_MENU_H
+#include <stdint.h>
+
+void menu_open(void);
+void menu_close(void);
+int menu_active(void);
+
+/* Feed one frame of input: 'pad' is the SNES pad mask ($4218 layout), 'esc' is true on the frame Esc is
+   pressed. Returns 1 if the colours changed this frame (the game frame should be redrawn). */
+int menu_update(uint16_t pad, int esc);
+
+/* Draw the menu into 'ov' (w*h ARGB pixels). The buffer is cleared first; untouched pixels stay transparent. */
+void menu_draw(uint32_t *ov, int w, int h);
+
+/* Alpha-blend an overlay (as drawn by menu_draw) over a frame, in place; for screenshots/tests. */
+void menu_composite(uint32_t *fb, const uint32_t *ov, int count);
+
+#endif

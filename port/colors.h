@@ -19,6 +19,12 @@ void colors_init(const char *cfg_path, const char *gloves_arg, const char *short
 void colors_cycle(int which, int dir);
 
 const char *colors_describe(int which);       /* current value as text */
+int colors_get(int which);                    /* current RGB555, or -1 for the original */
+int colors_preset_count(void);
+const char *colors_preset_name(int i);
+int colors_preset_index(int which);           /* index of the current value among the presets, or -1 if custom */
+void colors_set_preset(int which, int idx);   /* select a preset and save */
+void colors_set_rgb555_ex(int which, int rgb555, int save);   /* select a custom colour (save to the config or not) */
 void colors_list_presets(void);
 
 #endif
