@@ -18,6 +18,44 @@ int ppu_wide_fill = WIDE_PAN;
 #define MAXE 128
 #define MAXW (256 + 2 * MAXE)
 
+/* Player colour customisation. The player's gloves and shorts are short shade ramps that the game
+   copies into several palettes; recolouring them at render time leaves emulation untouched. A
+   colour is RGB555, or -1 for the original. Each shade keeps its lightness: darker shades scale the
+   target towards black and lighter ones mix towards white, so the shading survives. */
+int ppu_gloves_color = -1, ppu_shorts_color = -1;
+static const uint8_t recolor_slot[256] = {
+    [0x28] = 2, [0x29] = 2, [0x2A] = 2, [0x2B] = 2,                                              /* shorts (blue ramp) */
+    [0x2C] = 1, [0x2D] = 1, [0x2E] = 1, [0x2F] = 1, [0x8C] = 1, [0x8D] = 1, [0x8E] = 1, [0x8F] = 1,   /* gloves (green ramp) */
+    [0x9C] = 1, [0x9D] = 1, [0xBC] = 1, [0xBD] = 1, [0xBE] = 1, [0xBF] = 1,
+};
+
+static uint16_t recolor(uint16_t orig, uint16_t target) {
+    double r = (orig & 31) / 31.0, g = ((orig >> 5) & 31) / 31.0, b = ((orig >> 10) & 31) / 31.0;
+    double mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    double L = (mx + mn) / 2, Lm = 0.34;                         /* Lm: the shade that becomes the target colour itself */
+    double t[3] = { (target & 31) / 31.0, ((target >> 5) & 31) / 31.0, ((target >> 10) & 31) / 31.0 }, o[3];
+    for (int i = 0; i < 3; i++)
+        o[i] = L <= Lm ? t[i] * (L / Lm) : t[i] + (1.0 - t[i]) * ((L - Lm) / (1.0 - Lm));
+    int R = (int)(o[0] * 31 + 0.5), G = (int)(o[1] * 31 + 0.5), B = (int)(o[2] * 31 + 0.5);
+    return (uint16_t)(R | G << 5 | B << 10);
+}
+
+/* CGRAM colour with the player recolouring applied (only on the fight/title screen layout). */
+static uint16_t cg(const Ppu *p, int idx) {
+    static uint16_t src[256], dst[256];
+    static int last_g = -2, last_s = -2;
+    uint16_t c = p->cgram[idx & 0xFF];
+    int k = recolor_slot[idx & 0xFF];
+    if (!k || p->bgmode != 0x29) return c;
+    int target = k == 1 ? ppu_gloves_color : ppu_shorts_color;
+    if (target < 0) return c;
+    if (ppu_gloves_color != last_g || ppu_shorts_color != last_s) {
+        memset(src, 0xFF, sizeof src); last_g = ppu_gloves_color; last_s = ppu_shorts_color;
+    }
+    if (src[idx & 0xFF] != c) { src[idx & 0xFF] = c; dst[idx & 0xFF] = recolor(c, (uint16_t)target); }
+    return dst[idx & 0xFF];
+}
+
 static uint32_t rgb(uint16_t c, int bright, int dim) {
     int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
     r = r * bright * dim / 3825; g = g * bright * dim / 3825; b = b * bright * dim / 3825;
@@ -148,7 +186,7 @@ static void bg_line(const Ppu *p, int n, int bpp, int y, Pix *out0, Pix *out1, i
         }
         if (idx < 0) continue;
         Pix *o = prio ? out1 : out0;
-        o[x].color = p->cgram[idx]; o[x].valid = 1; o[x].idx = idx; o[x].dim = dim;
+        o[x].color = cg(p, idx); o[x].valid = 1; o[x].idx = idx; o[x].dim = dim;
     }
 }
 
@@ -195,7 +233,7 @@ static void sprite_line(const Ppu *p, int y, Pix spr[4][MAXW], int ex) {
             n |= (nt << 8);
             uint32_t ta = name_base + (uint32_t)(n & 0xFF) * 32 + ((n & 0x100) ? gap : 0);
             int c = tile_pixel(p, ta & 0xFFFF, 4, sx & 7, dy & 7);
-            if (c) { spr[prio][x].color = p->cgram[128 + pal * 16 + c]; spr[prio][x].valid = 1; spr[prio][x].idx = 128 + pal * 16 + c; spr[prio][x].dim = 255; }
+            if (c) { spr[prio][x].color = cg(p, 128 + pal * 16 + c); spr[prio][x].valid = 1; spr[prio][x].idx = 128 + pal * 16 + c; spr[prio][x].dim = 255; }
         }
         }
     }

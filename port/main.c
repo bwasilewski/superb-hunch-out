@@ -4,7 +4,7 @@
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
  *        (remappable: see input.h and --dump-input-config)
- *        F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -12,6 +12,7 @@
 #include <string.h>
 #include "runtime.h"
 #include "input.h"
+#include "colors.h"
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -74,6 +75,7 @@ static int state_load(const char *path) {
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
     int list_pads = 0, test_input = 0;
+    const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9), 0 = off */
     int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
     for (int i = 1; i < argc; i++) {
@@ -96,6 +98,10 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "--input-config") && i + 1 < argc) input_cfg = argv[++i];
         else if (!strcmp(argv[i], "--dump-input-config")) { input_dump_defaults(stdout); return 0; }
+        else if (!strcmp(argv[i], "--gloves") && i + 1 < argc) gloves_arg = argv[++i];
+        else if (!strcmp(argv[i], "--shorts") && i + 1 < argc) shorts_arg = argv[++i];
+        else if (!strcmp(argv[i], "--colors-config") && i + 1 < argc) colors_cfg = argv[++i];
+        else if (!strcmp(argv[i], "--list-colors")) { colors_list_presets(); return 0; }
         else if (!strcmp(argv[i], "--list-pads")) list_pads = 1;
         else if (!strcmp(argv[i], "--test-input")) test_input = 1;
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
@@ -136,7 +142,7 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -172,6 +178,7 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     input_init(input_cfg);
+    colors_init(colors_cfg, gloves_arg, shorts_arg);
 
     int running = 1, paused = 0, fast = 0, fullscreen = 0, muted = nosound;
     SDL_AudioDeviceID adev = 0;
@@ -196,6 +203,8 @@ int main(int argc, char **argv) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: running = 0; break;
                 case SDLK_p: paused = !paused; break;
+                case SDLK_F6: colors_cycle(0, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* gloves colour */
+                case SDLK_F7: colors_cycle(1, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* shorts colour */
                 case SDLK_F10:                                  /* widescreen on/off (4:3 if it was never enabled) */
                     widescreen = !widescreen;
                     ppu_wide_extra = widescreen ? (wide_extra ? wide_extra : 71) : 0;
