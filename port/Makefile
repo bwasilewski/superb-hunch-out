@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/filter.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -36,6 +36,12 @@ $(OBJ)/colors.o: colors.c
 $(OBJ)/menu.o: menu.c font5x7.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
+$(OBJ)/settings.o: settings.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/filter.o: filter.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/runtime.o: runtime.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<

@@ -1,6 +1,7 @@
 #include "menu.h"
 #include "colors.h"
 #include "ppu.h"
+#include "settings.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -9,8 +10,8 @@
 enum { PAD_B = 0x8000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_RESET, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "RESET BOTH", "CLOSE" };
+enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_RESET, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "RESET COLORS", "CLOSE" };
 
 static int is_open, sel, custom_mode, custom_which, chan;
 static int ch_val[3];                              /* R, G, B in 0..31 while editing a custom colour */
@@ -49,7 +50,16 @@ static void enter_custom(int which) {
 
 static int apply_custom(int save) {
     colors_set_rgb555_ex(custom_which, ch_val[0] | ch_val[1] << 5 | ch_val[2] << 10, save);
-    return 1;
+    return MENU_COLORS_CHANGED;
+}
+
+/* Change one of the video rows by 'dir' (+1/-1; toggles just flip). */
+static int change_video(int row, int dir) {
+    if (row == ROW_FILTER) settings.filter = (settings.filter + dir + FILTER_COUNT) % FILTER_COUNT;
+    else if (row == ROW_WIDE) settings.widescreen = !settings.widescreen;
+    else settings.integer_scale = !settings.integer_scale;
+    settings_save();
+    return MENU_VIDEO_CHANGED;
 }
 
 int menu_update(uint16_t pad, int esc) {
@@ -64,17 +74,20 @@ int menu_update(uint16_t pad, int esc) {
         else if (fire(pad, PAD_B) || esc) {                                                       /* cancel */
             if (entry_preset >= 0) colors_set_preset(custom_which, entry_preset);
             else colors_set_rgb555_ex(custom_which, entry_rgb, 1);
-            custom_mode = 0; changed = 1;
+            custom_mode = 0; changed = MENU_COLORS_CHANGED;
         }
     } else {
         if (fire(pad, PAD_UP)) sel = (sel + ROWS - 1) % ROWS;
         if (fire(pad, PAD_DOWN)) sel = (sel + 1) % ROWS;
         if (sel <= ROW_SHORTS) {
-            if (fire(pad, PAD_LEFT)) { cycle_preset(sel, -1); changed = 1; }
-            if (fire(pad, PAD_RIGHT)) { cycle_preset(sel, 1); changed = 1; }
+            if (fire(pad, PAD_LEFT)) { cycle_preset(sel, -1); changed = MENU_COLORS_CHANGED; }
+            if (fire(pad, PAD_RIGHT)) { cycle_preset(sel, 1); changed = MENU_COLORS_CHANGED; }
             if (fire(pad, PAD_A) || fire(pad, PAD_START)) enter_custom(sel);
+        } else if (sel <= ROW_INTEGER) {
+            if (fire(pad, PAD_LEFT)) changed = change_video(sel, -1);
+            if (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) changed |= change_video(sel, 1);
         } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
-            if (sel == ROW_RESET) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = 1; }
+            if (sel == ROW_RESET) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = MENU_COLORS_CHANGED; }
             else menu_close();
         }
         if (is_open && (fire(pad, PAD_B) || esc)) menu_close();
@@ -127,9 +140,9 @@ void menu_draw(uint32_t *ov, int w, int h) {
     if (!is_open) return;
     Canvas c = { ov, w, h };
     const uint32_t BG = 0xE8141830, EDGE = 0xFFB8C0FF, TXT = 0xFFFFFFFF, DIM = 0xFF9098C0, SELBG = 0xFF30386E, GOLD = 0xFFFFD040;
-    int pw = 246, ph = 132, px = (w - pw) / 2, py = (h - ph) / 2;
+    int pw = 246, ph = 180, px = (w - pw) / 2, py = (h - ph) / 2;
     rect(&c, px, py, pw, ph, BG); frame(&c, px, py, pw, ph, EDGE); frame(&c, px + 2, py + 2, pw - 4, ph - 4, 0xFF4A5090);
-    text(&c, px + (pw - text_w("PLAYER COLORS", 2)) / 2, py + 9, "PLAYER COLORS", GOLD, 2);
+    text(&c, px + (pw - text_w("OPTIONS", 2)) / 2, py + 9, "OPTIONS", GOLD, 2);
 
     if (!custom_mode) {
         for (int i = 0; i < ROWS; i++) {
@@ -146,9 +159,16 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
                 text(&c, cx - vw / 2, ry, val, TXT, 1);
                 ramp(&c, px + pw - 14 - 51, ry - 2, i);
+            } else if (i <= ROW_INTEGER) {
+                const char *val = i == ROW_FILTER ? filter_name(settings.filter)
+                                : i == ROW_WIDE ? (settings.widescreen ? "ON" : "OFF")
+                                : (settings.integer_scale ? "ON" : "OFF");
+                int vw = text_w(val, 1), cx = px + 112 + 20;
+                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                text(&c, cx - vw / 2, ry, val, TXT, 1);
             }
         }
-        text(&c, px + 10, py + ph - 16, "</>: COLOR   A: CUSTOM   B: CLOSE", DIM, 1);
+        text(&c, px + 10, py + ph - 16, sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: CLOSE" : "</>: CHANGE   B: CLOSE", DIM, 1);
     } else {
         char t[48]; snprintf(t, sizeof t, "CUSTOM %s", custom_which ? "SHORTS" : "GLOVES");
         text(&c, px + 14, py + 28, t, TXT, 1);

@@ -4,7 +4,7 @@
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
  *        (remappable: see input.h and --dump-input-config)
- *        F1 / gamepad Home = colour menu, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -14,6 +14,8 @@
 #include "input.h"
 #include "colors.h"
 #include "menu.h"
+#include "settings.h"
+#include "filter.h"
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -22,6 +24,38 @@
 static Snes snes;
 static uint32_t fb[MAXW * H];
 static uint32_t ovl[MAXW * H];                    /* menu overlay (ARGB, alpha-blended over fb) */
+#define MAXK 4
+static uint32_t fbig[MAXW * MAXK * H * MAXK];     /* filtered picture (the filters scale by up to MAXK) */
+
+/* Video output state; apply_video() rebuilds it when the filter, widescreen or scaling setting changes. */
+static SDL_Window *win;
+static SDL_Renderer *ren;
+static SDL_Texture *tex, *otex;
+static int W, par, scale, fullscreen, wide_extra;
+static int last_w, cur_k;
+
+static void apply_video(void) {
+    ppu_wide_extra = settings.widescreen ? wide_extra : 0;
+    W = ppu_line_width();
+    cur_k = filter_factor(settings.filter);
+    if (tex) SDL_DestroyTexture(tex);
+    if (otex) SDL_DestroyTexture(otex);
+    /* the scale-quality hint is read when a texture is created */
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, filter_gpu_linear(settings.filter) ? "linear" : "nearest");
+    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W * cur_k, H * cur_k);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
+    SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
+    SDL_RenderSetIntegerScale(ren, settings.integer_scale ? SDL_TRUE : SDL_FALSE);
+    if (W != last_w && !fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
+    last_w = W;
+}
+static void present_picture(void) {
+    const uint32_t *src = fb;
+    if (cur_k > 1 || settings.filter != FILTER_NEAREST) { filter_apply(settings.filter, fb, W, H, fbig); src = fbig; }
+    SDL_UpdateTexture(tex, NULL, src, W * cur_k * 4);
+}
 
 static uint8_t *load_file(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
@@ -101,8 +135,11 @@ int main(int argc, char **argv) {
     int list_pads = 0, test_input = 0;
     const char *menu_shot = NULL, *menu_keys = "";
     const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
-    int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9), 0 = off */
-    int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
+    int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
+    int vsync = 0, interp = 0, nosound = 0; long frames = -1;
+    int cli_wide = -1, cli_filter = -1, cli_integer = -1;     /* command-line overrides of the saved video settings */
+    const char *video_cfg = NULL, *filter_shot = NULL;
+    scale = 3; par = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--vsync")) vsync = 1;
@@ -111,9 +148,17 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mute")) nosound = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bmp") && i + 1 < argc) bmp = argv[++i];
-        else if (!strcmp(argv[i], "--no-widescreen")) wide_a = 0;
+        else if (!strcmp(argv[i], "--no-widescreen")) cli_wide = 0;
+        else if (!strcmp(argv[i], "--filter") && i + 1 < argc) {
+            cli_filter = filter_parse(argv[++i]);
+            if (cli_filter < 0) { fprintf(stderr, "unknown filter '%s' (nearest, smooth, sharp, scanlines, crt)\n", argv[i]); return 1; }
+        }
+        else if (!strcmp(argv[i], "--integer-scale")) cli_integer = 1;
+        else if (!strcmp(argv[i], "--no-integer-scale")) cli_integer = 0;
+        else if (!strcmp(argv[i], "--video-config") && i + 1 < argc) video_cfg = argv[++i];
+        else if (!strcmp(argv[i], "--filter-shot") && i + 1 < argc) filter_shot = argv[++i];   /* headless: also save the filtered picture */
         else if (!strcmp(argv[i], "--widescreen")) {
-            wide_a = 16; wide_b = 9;
+            cli_wide = 1; wide_a = 16; wide_b = 9;
             if (i + 1 < argc && sscanf(argv[i + 1], "%d:%d", &wide_a, &wide_b) == 2 && wide_a > 0 && wide_b > 0) i++;
             else { wide_a = 16; wide_b = 9; }
         }
@@ -169,21 +214,23 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
 
-    int wide_extra = 0;
-    if (wide_a) {
-        /* picture width that gives the target display aspect, given the pixel aspect (8:7 with --par) */
+    settings_init(video_cfg);
+    if (cli_wide >= 0) settings.widescreen = cli_wide;
+    if (cli_filter >= 0) settings.filter = cli_filter;
+    if (cli_integer >= 0) settings.integer_scale = cli_integer;
+    {   /* picture width that gives the target display aspect, given the pixel aspect (8:7 with --par) */
         double want = 224.0 * wide_a / wide_b * (par ? 7.0 / 8.0 : 1.0);
         int ex = (int)((want - 256) / 2 + 0.5);
         wide_extra = ex < 0 ? 0 : ex > PPU_MAX_EXTRA ? PPU_MAX_EXTRA : ex;
     }
-    int widescreen = wide_extra > 0;
-    ppu_wide_extra = wide_extra;
-    int W = ppu_line_width();
+    ppu_wide_extra = settings.widescreen ? wide_extra : 0;
+    W = ppu_line_width();
+    last_w = W;
 
     char srm[1024], st[1024];
     sidecar(srm, sizeof srm, rom_path, ".srm");
@@ -196,20 +243,16 @@ int main(int argc, char **argv) {
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     int ww = (par ? W * 8 / 7 : W) * scale, wh = H * scale;
-    SDL_Window *win = SDL_CreateWindow("Super Punch-Out!! (native)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    win = SDL_CreateWindow("Super Punch-Out!! (native)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        ww, wh, SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, vsync ? SDL_RENDERER_PRESENTVSYNC : 0) : NULL;
+    ren = win ? SDL_CreateRenderer(win, -1, vsync ? SDL_RENDERER_PRESENTVSYNC : 0) : NULL;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!win || !ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-    SDL_Texture *otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-    SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
+    apply_video();
     input_init(input_cfg);
     colors_init(colors_cfg, gloves_arg, shorts_arg);
 
-    int running = 1, paused = 0, fast = 0, fullscreen = 0, muted = nosound;
+    int running = 1, paused = 0, fast = 0, muted = nosound;
     SDL_AudioDeviceID adev = 0;
     if (!nosound) {
         SDL_AudioSpec want, have;
@@ -236,16 +279,12 @@ int main(int argc, char **argv) {
                 case SDLK_p: paused = !paused; break;
                 case SDLK_F6: colors_cycle(0, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* gloves colour */
                 case SDLK_F7: colors_cycle(1, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); break;   /* shorts colour */
-                case SDLK_F10:                                  /* widescreen on/off (4:3 if it was never enabled) */
-                    widescreen = !widescreen;
-                    ppu_wide_extra = widescreen ? (wide_extra ? wide_extra : 71) : 0;
-                    W = ppu_line_width();
-                    SDL_DestroyTexture(tex); SDL_DestroyTexture(otex);
-                    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-                    otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-                    SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
-                    SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
-                    if (!fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
+                case SDLK_F10:                                  /* widescreen on/off */
+                    settings.widescreen = !settings.widescreen; settings_save(); apply_video(); if (paused || menu_active()) redraw_last_frame();
+                    break;
+                case SDLK_F3:                                   /* next picture filter */
+                    settings.filter = (settings.filter + 1) % FILTER_COUNT; settings_save(); apply_video();
+                    printf("filter: %s\n", filter_name(settings.filter)); fflush(stdout);
                     break;
                 case SDLK_m: muted = !muted; break;
                 case SDLK_F5: state_save(st); break;
@@ -265,7 +304,9 @@ int main(int argc, char **argv) {
         }
         menu_prev = mh;
         if (menu_active()) {
-            if (menu_update(input_poll(), esc_pressed)) redraw_last_frame();     /* live preview of the new colours */
+            int mc = menu_update(input_poll(), esc_pressed);
+            if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */
+            if (mc & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }   /* a new width needs the frame drawn again */
         } else if (!paused) {
             snes.joy[0] = input_poll();
             int runs = fast ? 4 : 1;
@@ -281,7 +322,7 @@ int main(int argc, char **argv) {
                 snes.audio_n = 0;
             }
         }
-        SDL_UpdateTexture(tex, NULL, fb, W * 4);
+        present_picture();
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
         if (menu_active()) {
@@ -317,13 +358,19 @@ int main(int argc, char **argv) {
                 if (kb[i].key == *k) {
                     int ch = menu_update(kb[i].bit, 0);
                     menu_update(0, 0);
-                    if (ch) redraw_last_frame();
+                    if (ch & MENU_COLORS_CHANGED) redraw_last_frame();
+                    if (ch & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }
                 }
         }
         menu_draw(ovl, W, H);
         menu_composite(fb, ovl, W * H);
         SDL_Surface *ms = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
         SDL_SaveBMP(ms, menu_shot); SDL_FreeSurface(ms);
+    }
+    if (filter_shot) {
+        filter_apply(settings.filter, fb, W, H, fbig);
+        SDL_Surface *fs = SDL_CreateRGBSurfaceFrom(fbig, W * cur_k, H * cur_k, 32, W * cur_k * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+        SDL_SaveBMP(fs, filter_shot); SDL_FreeSurface(fs);
     }
     if (bmp) {
         SDL_Surface *s = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);

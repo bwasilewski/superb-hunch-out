@@ -1,4 +1,4 @@
-/* In-game options menu (player colours). Drawn into an ARGB overlay buffer that the front end blends
+/* In-game options menu (player colours and video settings). Drawn into an ARGB overlay buffer that the front end blends
  * over the game picture; driven by the same pad mask the game reads, so keyboard and gamepad both work.
  *
  *   Up/Down      choose a row           Left/Right   change the value (presets), or adjust a slider
@@ -12,8 +12,11 @@ void menu_open(void);
 void menu_close(void);
 int menu_active(void);
 
+enum { MENU_COLORS_CHANGED = 1, MENU_VIDEO_CHANGED = 2 };
+
 /* Feed one frame of input: 'pad' is the SNES pad mask ($4218 layout), 'esc' is true on the frame Esc is
-   pressed. Returns 1 if the colours changed this frame (the game frame should be redrawn). */
+   pressed. Returns MENU_COLORS_CHANGED (redraw the game frame) and/or MENU_VIDEO_CHANGED (the filter,
+   widescreen or scaling setting changed; rebuild the video output). */
 int menu_update(uint16_t pad, int esc);
 
 /* Draw the menu into 'ov' (w*h ARGB pixels). The buffer is cleared first; untouched pixels stay transparent. */
