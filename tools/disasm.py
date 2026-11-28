@@ -90,6 +90,10 @@ def next_flags(i):
     return m, x
 
 
+# Code that the game copies into WRAM before running it: (ram start, rom file offset, length).
+RAM_MAPS = [(0x7E4100, 0x97E, 0x100)]
+
+
 def load_logs(paths, rom):
     dyn = {}
     for p in paths:
@@ -97,6 +101,9 @@ def load_logs(paths, rom):
             f = line.split()
             addr = int(f[0], 16)
             o = foff(addr, len(rom))
+            for rs, ro, n in RAM_MAPS:
+                if rs <= addr < rs + n:
+                    o = ro + addr - rs
             if o is None:
                 continue
             m, x = int(f[1][0]), int(f[1][1])
@@ -153,28 +160,83 @@ def analyse(rom, dyn, banks):
         if a >= 0x8000:
             push(a, 1, 1)
 
-    tables = {}         # table offset -> (kind, [entries])
-    while work:
-        o, m, x = work.pop()
-        while True:
-            if (o >> 15) not in banks or o >= len(rom):
-                break
+    tables = {}         # table file offset -> [target 24-bit addresses]
+    table_bytes = set()
+    JUNK = {"BRK", "COP", "WDM", "STP"}
+
+    def plausible(o, m, x):
+        """Straight-line decode from o must hit no junk and no mid-instruction overlap."""
+        for _ in range(10):
             if o in insns:
-                break
-            if o in owner:
-                break                   # lands mid-instruction: data/overlap, stop
+                return True
+            if o in owner or o in table_bytes or o >= len(rom):
+                return False
             i = decode(rom, o, m, x)
-            if i is None or not commit(i):
-                break
-            t = target(i)
-            if t is not None:
-                push(t, *next_flags(i))
-            if i.mode in ("absindx",) and i.mn in ("JMP", "JSR"):
-                tables[(faddr(o) & 0xFF0000) | i.v] = "pcx"
-            m, x = next_flags(i)
+            if i is None or i.mn in JUNK:
+                return False
+            if any(b in owner or b in table_bytes for b in range(o, o + i.len)):
+                return False
             if ends_flow(i):
-                break
+                return True
+            m, x = next_flags(i)
             o += i.len
+        return True
+
+    def find_tables():
+        found = 0
+        for i in list(insns.values()):
+            if not (i.mn in ("JMP", "JSR") and i.mode == "absindx"):
+                continue
+            tbase = foff((faddr(i.o) & 0xFF0000) | i.v, len(rom))
+            if tbase is None or tbase in tables or (tbase >> 15) not in banks:
+                continue
+            ents = []
+            o = tbase
+            while o + 2 <= len(rom) and ((o >> 15) == (tbase >> 15)):
+                if o in insns or o in owner or (len(ents) and o in table_bytes):
+                    break
+                w = rom[o] | (rom[o + 1] << 8)
+                if w < 0x8000:
+                    break
+                to = foff((faddr(o) & 0xFF0000) | w, len(rom))
+                if to is None or (to in owner and to not in insns):
+                    break
+                if to not in insns and not plausible(to, i.m, i.x):
+                    break
+                ents.append((faddr(o) & 0xFF0000) | w)
+                o += 2
+            if ents:
+                tables[tbase] = ents
+                for k in range(tbase, tbase + 2 * len(ents)):
+                    table_bytes.add(k)
+                for t in ents:
+                    push(t, i.m, i.x)
+                found += 1
+        return found
+
+    def run_static(work):
+        while work:
+            o, m, x = work.pop()
+            while True:
+                if (o >> 15) not in banks or o >= len(rom):
+                    break
+                if o in insns or o in owner or o in table_bytes:
+                    break               # known code, or lands mid-instruction / in a table
+                i = decode(rom, o, m, x)
+                if i is None or not commit(i):
+                    break
+                t = target(i)
+                if t is not None:
+                    push(t, *next_flags(i))
+                m, x = next_flags(i)
+                if ends_flow(i):
+                    break
+                o += i.len
+
+    while True:
+        run_static(work)
+        if not find_tables():
+            break
     return insns, owner, tables, stats
 
 
@@ -188,7 +250,7 @@ def fmt_operand(i, label_for):
             return lab
         if i.mode in ("rel", "rel16"):
             return f"${t:06X}"
-        return f"${t:04X}" if i.mode == "abs" else f"${t:06X}"
+        return f"${t & 0xFFFF:04X}" if i.mode == "abs" else f"${t:06X}"
     if mode == "imp":
         return ""
     if mode in ("immM", "immX", "imm8"):
@@ -216,6 +278,7 @@ def fmt_operand(i, label_for):
 
 
 def emit_bank(rom, bank, insns, tables, label_for, labels_at, out):
+    tabs = {o: ents for o, ents in tables.items() if o >> 15 == bank}
     base = bank * 0x8000
     lines = [f"; Super Punch-Out!! (USA) - bank ${bank:02X}. GENERATED by tools/disasm.py",
              f'.segment "BANK{bank:02X}"', ".a8", ".i8"]
@@ -226,14 +289,23 @@ def emit_bank(rom, bank, insns, tables, label_for, labels_at, out):
         lab = labels_at.get(o)
         if lab:
             lines.append(f"{lab}:  ; ${faddr(o):06X}")
+        if o in tabs:
+            ents = tabs[o]
+            for k in range(0, len(ents), 4):
+                lines.append("    .word " + ",".join(f".loword({label_for(t)})" if label_for(t) else f"${t & 0xFFFF:04X}" for t in ents[k:k + 4]))
+            o += 2 * len(ents)
+            continue
         i = insns.get(o)
         if i and o + i.len <= end:
             if i.m != am:
                 lines.append(".a8" if i.m else ".a16"); am = i.m
             if i.x != xm:
                 lines.append(".i8" if i.x else ".i16"); xm = i.x
-            if i.mn in ("MVN", "MVP"):
-                lines.append(f"    .byte ${i.op:02X},${i.v & 0xFF:02X},${i.v >> 8:02X}")
+            t = target(i)
+            raw = i.mn in ("MVN", "MVP") or (i.mode in ("rel", "rel16") and not label_for(t if t is not None else 0)
+                                             and i.mn != "PER")
+            if raw:
+                lines.append("    .byte " + ",".join(f"${b:02X}" for b in rom[o:o + i.len]) + "  ; " + i.mn.lower())
             else:
                 operand = fmt_operand(i, label_for)
                 lines.append(f"    {i.mn.lower()} {operand}".rstrip())
@@ -241,7 +313,7 @@ def emit_bank(rom, bank, insns, tables, label_for, labels_at, out):
             continue
         # data run: up to the next instruction or label, max 16 bytes per line
         j = o + 1
-        while j < end and j not in insns and j not in labels_at and j - o < 16:
+        while j < end and j not in insns and j not in labels_at and j not in tabs and j - o < 16:
             j += 1
         lines.append("    .byte " + ",".join(f"${b:02X}" for b in rom[o:j]))
         o = j
@@ -272,6 +344,9 @@ def main():
             targets[t] = "sub" if i.mn in ("JSR", "JSL") else targets.get(t, "loc")
             if i.mn in ("JSR", "JSL"):
                 targets[t] = "sub"
+    for ents in tables.values():
+        for t in ents:
+            targets.setdefault(t, "loc")
     for a in SPECIAL_NAMES:
         targets[a] = SPECIAL_NAMES[a]
     labels_at = {}
