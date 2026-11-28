@@ -8,14 +8,14 @@
 #include <ctype.h>
 #include "font5x7.h"
 
-enum { PAD_B = 0x8000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
+enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
 enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
 static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "CONTROLS", "RESET COLORS", "CLOSE" };
 
 /* controls screen: 0 = not shown, 1 = list of buttons, 2 = listening for the new key / pad button */
-static int ctl_mode, ctl_sel, ctl_scroll;
+static int ctl_mode, ctl_sel, ctl_scroll, ctl_add;
 #define CTL_VISIBLE 9
 static int ctl_rows(void) { return input_button_count() + 2; }      /* the buttons, then RESET and BACK */
 
@@ -73,7 +73,7 @@ int menu_update(uint16_t pad, int esc) {
     if (!is_open) return 0;
     int changed = 0;
     if (ctl_mode == 2) {                              /* waiting for the player to press the new key or pad button */
-        int r = input_capture_poll(ctl_sel);
+        int r = input_capture_poll(ctl_sel, ctl_add);
         if (esc || r != 0) ctl_mode = 1;
         prev_pad = pad; hold_bit = 0;
         return 0;
@@ -85,8 +85,9 @@ int menu_update(uint16_t pad, int esc) {
         if (ctl_sel < ctl_scroll) ctl_scroll = ctl_sel;
         if (ctl_sel >= ctl_scroll + CTL_VISIBLE) ctl_scroll = ctl_sel - CTL_VISIBLE + 1;
         if (ctl_sel == 0) ctl_scroll = 0;
-        if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
-            if (ctl_sel < input_button_count()) { input_capture_begin(); ctl_mode = 2; }
+        if (ctl_sel < input_button_count() && fire(pad, PAD_Y)) { ctl_add = 1; input_capture_begin(); ctl_mode = 2; }   /* Y: add another binding */
+        else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
+            if (ctl_sel < input_button_count()) { ctl_add = 0; input_capture_begin(); ctl_mode = 2; }       /* A: replace */
             else if (ctl_sel == input_button_count()) input_reset_bindings();
             else ctl_mode = 0;
         } else if (fire(pad, PAD_B) || esc) ctl_mode = 0;
@@ -153,6 +154,8 @@ static void text(Canvas *c, int x, int y, const char *s, uint32_t argb, int scal
         }
     }
 }
+/* Cut a string to 'n' characters, marking the cut with "+". */
+static void fit(char *s, int n) { if ((int)strlen(s) > n) { s[n - 1] = '+'; s[n] = 0; } }
 static uint32_t argb555(uint16_t v) {
     int r = (v & 31) * 255 / 31, g = ((v >> 5) & 31) * 255 / 31, b = ((v >> 10) & 31) * 255 / 31;
     return 0xFF000000u | r << 16 | g << 8 | b;
@@ -184,16 +187,17 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 char key[48], pad[48];
                 input_binding_summary(i, key, sizeof key, pad, sizeof pad);
                 text(&c, px + 14, ry, input_button_name(i), col, 1);
+                fit(key, 12); fit(pad, 15);
                 text(&c, px + 66, ry, key, col, 1);
                 text(&c, px + 142, ry, pad, col, 1);
             } else text(&c, px + 14, ry, i == input_button_count() ? "RESET TO DEFAULTS" : "BACK", col, 1);
         }
         if (ctl_scroll > 0) text(&c, px + pw - 20, py + 28, "[", GOLD, 1);
         if (ctl_scroll + CTL_VISIBLE < n) text(&c, px + pw - 20, py + 41 + CTL_VISIBLE * 14 - 2, "]", GOLD, 1);
-        text(&c, px + 10, py + ph - 16, ctl_mode == 2 ? "" : "A: CHANGE   B: BACK", DIM, 1);
+        text(&c, px + 10, py + ph - 16, ctl_mode == 2 ? "" : ctl_sel < input_button_count() ? "A: REPLACE   Y: ADD   B: BACK" : "A: SELECT   B: BACK", DIM, 1);
         if (ctl_mode == 2) {
             rect(&c, px + 14, py + 62, pw - 28, 62, 0xFF0C1030); frame(&c, px + 14, py + 62, pw - 28, 62, GOLD);
-            char t[48]; snprintf(t, sizeof t, "BINDING %s", input_button_name(ctl_sel));
+            char t[48]; snprintf(t, sizeof t, "%s %s", ctl_add ? "ADDING TO" : "REPLACING", input_button_name(ctl_sel));
             text(&c, px + (pw - text_w(t, 1)) / 2, py + 72, t, GOLD, 1);
             text(&c, px + (pw - text_w("PRESS A KEY OR PAD BUTTON", 1)) / 2, py + 90, "PRESS A KEY OR PAD BUTTON", TXT, 1);
             text(&c, px + (pw - text_w("ESC: CANCEL", 1)) / 2, py + 106, "ESC: CANCEL", DIM, 1);

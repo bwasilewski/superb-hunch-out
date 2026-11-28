@@ -342,25 +342,20 @@ static void save_config(void) {
 void input_binding_summary(int i, char *key, size_t nk, char *pad, size_t np) {
     BindList *l = slot(i);
     key[0] = pad[0] = 0;
-    int nkey = 0, npad = 0;
     for (int j = 0; j < l->n; j++) {
         Binding b = l->b[j];
         /* show only the gamepad bindings that apply to the connected device (mapped pad: pad:, raw joystick: joy:) */
         if (b.kind == K_JOY && !(joy && !gc)) continue;
         if (b.kind == K_PAD && joy && !gc) continue;
+        char t[40];
+        if (b.kind == K_KEY) snprintf(t, sizeof t, "%s", SDL_GetScancodeName((SDL_Scancode)b.code));
+        else if (b.kind == K_PAD) snprintf(t, sizeof t, "%s", pad_names[b.code]);
+        else if (b.code >= 1000) snprintf(t, sizeof t, "hat %s", b.code == JOY_HAT_UP ? "up" : b.code == JOY_HAT_DOWN ? "down" : b.code == JOY_HAT_LEFT ? "left" : "right");
+        else snprintf(t, sizeof t, "button %d", b.code);
         char *dst = b.kind == K_KEY ? key : pad; size_t cap = b.kind == K_KEY ? nk : np;
-        int *cnt = b.kind == K_KEY ? &nkey : &npad;
-        if (*cnt == 0) {
-            if (b.kind == K_KEY) snprintf(dst, cap, "%s", SDL_GetScancodeName((SDL_Scancode)b.code));
-            else if (b.kind == K_PAD) snprintf(dst, cap, "%s", pad_names[b.code]);
-            else if (b.code >= 1000) snprintf(dst, cap, "hat %s", b.code == JOY_HAT_UP ? "up" : b.code == JOY_HAT_DOWN ? "down" : b.code == JOY_HAT_LEFT ? "left" : "right");
-            else snprintf(dst, cap, "button %d", b.code);
-        }
-        (*cnt)++;
+        size_t used = strlen(dst);
+        if (used + strlen(t) + 2 < cap) { if (used) strcat(dst, "/"); strcat(dst, t); }
     }
-    /* a "+" marks that there are more bindings than the one shown */
-    if (nkey > 1 && strlen(key) + 2 < nk) strcat(key, "+");
-    if (npad > 1 && strlen(pad) + 2 < np) strcat(pad, "+");
 }
 
 static uint8_t cap_key[SDL_NUM_SCANCODES], cap_pad[P_COUNT], cap_joy[300];
@@ -377,14 +372,19 @@ static void capture_state(int *any_held) {
 void input_capture_begin(void) { capture_state(NULL); }
 
 /* replace all bindings of one kind in a button's list with a single new one */
-static void bind_replace(int button, int kind_a, int kind_b, Binding nb) {
+static void bind_replace(int button, int kind_a, int kind_b, Binding nb, int add) {
     BindList *l = slot(button), out = { { {0} }, 0 };
+    if (add) {                                        /* keep everything, just add (once) */
+        for (int j = 0; j < l->n; j++) if (l->b[j].kind == nb.kind && l->b[j].code == nb.code) return;
+        if (l->n < MAXB) l->b[l->n++] = nb;
+        return;
+    }
     for (int j = 0; j < l->n; j++) if (l->b[j].kind != kind_a && l->b[j].kind != kind_b) out.b[out.n++] = l->b[j];
     if (out.n < MAXB) out.b[out.n++] = nb;
     *l = out;
 }
 
-int input_capture_poll(int button) {
+int input_capture_poll(int button, int add) {
     const uint8_t *k = SDL_GetKeyboardState(NULL);
     int hit = 0;
     for (int sc = 1; sc < SDL_NUM_SCANCODES && !hit; sc++) {
@@ -392,7 +392,7 @@ int input_capture_poll(int button) {
         cap_key[sc] = (uint8_t)now;
         if (now && !was) {
             if (sc == SDL_SCANCODE_ESCAPE) return -1;
-            bind_replace(button, K_KEY, K_KEY, (Binding){ K_KEY, sc });
+            bind_replace(button, K_KEY, K_KEY, (Binding){ K_KEY, sc }, add);
             hit = 1;
         }
     }
@@ -400,18 +400,18 @@ int input_capture_poll(int button) {
         for (int i = 0; i < P_COUNT && !hit; i++) {
             int now = pad_source(i), was = cap_pad[i];
             cap_pad[i] = (uint8_t)now;
-            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_PAD, i }); hit = 1; }
+            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_PAD, i }, add); hit = 1; }
         }
     } else if (!hit && joy) {
         for (int i = 0; i < 256 && !hit; i++) {
             int now = joy_source(i), was = cap_joy[i];
             cap_joy[i] = (uint8_t)now;
-            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_JOY, i }); hit = 1; }
+            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_JOY, i }, add); hit = 1; }
         }
         for (int d = 0; d < 4 && !hit; d++) {
             int now = joy_source(JOY_HAT_UP + d), was = cap_dirs[d];
             cap_dirs[d] = now;
-            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_JOY, JOY_HAT_UP + d }); hit = 1; }
+            if (now && !was) { bind_replace(button, K_PAD, K_JOY, (Binding){ K_JOY, JOY_HAT_UP + d }, add); hit = 1; }
         }
     }
     if (hit) save_config();

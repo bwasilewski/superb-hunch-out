@@ -173,7 +173,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--colors-config") && i + 1 < argc) colors_cfg = argv[++i];
         else if (!strcmp(argv[i], "--list-colors")) { colors_list_presets(); return 0; }
         else if (!strcmp(argv[i], "--menu-shot") && i + 1 < argc) menu_shot = argv[++i];     /* headless: open the menu, press MENU_KEYS, save a screenshot */
-        else if (!strcmp(argv[i], "--menu-keys") && i + 1 < argc) menu_keys = argv[++i];    /* e.g. "drra" = Down Right Right A (u d l r a b) */
+        else if (!strcmp(argv[i], "--menu-keys") && i + 1 < argc) menu_keys = argv[++i];    /* e.g. "drra" = Down Right Right A (u d l r a b y) */
         else if (!strcmp(argv[i], "--list-pads")) list_pads = 1;
         else if (!strcmp(argv[i], "--test-input")) test_input = 1;
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
@@ -354,7 +354,7 @@ int main(int argc, char **argv) {
         menu_open();
         menu_update(0, 0);                              /* settle the edge detector */
         for (const char *k = menu_keys; *k; k++) {
-            static const struct { char key; uint16_t bit; } kb[] = { {'u',0x0800}, {'d',0x0400}, {'l',0x0200}, {'r',0x0100}, {'a',0x0080}, {'b',0x8000} };
+            static const struct { char key; uint16_t bit; } kb[] = { {'u',0x0800}, {'d',0x0400}, {'l',0x0200}, {'r',0x0100}, {'a',0x0080}, {'b',0x8000}, {'y',0x4000} };
             for (unsigned i = 0; i < sizeof kb / sizeof *kb; i++)
                 if (kb[i].key == *k) {
                     int ch = menu_update(kb[i].bit, 0);

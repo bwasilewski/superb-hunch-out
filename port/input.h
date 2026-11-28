@@ -35,14 +35,15 @@ int input_menu_held(void);
    Buttons 0..11 are the SNES buttons (up down left right b a y x l r select start); 12 is "menu". */
 int input_button_count(void);
 const char *input_button_name(int i);
-/* Short text for a button's current keyboard and gamepad bindings (e.g. "Z", "SOUTH"). */
+/* Text for a button's current keyboard and gamepad bindings, all of them joined with "/" (e.g. "Z", "DPLEFT/LSLEFT"). */
 void input_binding_summary(int i, char *key, size_t nk, char *pad, size_t np);
 /* Start listening for a new binding: anything held right now is ignored until released. */
 void input_capture_begin(void);
-/* Poll for the next key / pad press. A key replaces the button's keyboard bindings, a pad button its gamepad
-   ones; the change is applied and saved. Returns 1 when something was bound, -1 if Escape was pressed
-   (cancel), 0 if nothing yet. */
-int input_capture_poll(int button);
+/* Poll for the next key / pad press. With add = 0 a key replaces the button's keyboard bindings and a pad
+   button its gamepad ones; with add = 1 the new input is added to what the button already has. The change
+   is applied and saved. Returns 1 when something was bound, -1 if Escape was pressed (cancel), 0 if
+   nothing yet. */
+int input_capture_poll(int button, int add);
 void input_reset_bindings(void);   /* defaults for everything, saved */
 
 /* Call for SDL_JOYDEVICEADDED / SDL_JOYDEVICEREMOVED events. */
