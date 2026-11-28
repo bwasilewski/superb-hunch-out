@@ -100,8 +100,22 @@ static uint16_t read_pad(void) {
     if (!pad) return 0;
     uint16_t m = 0;
 #define BTN(sdl, bit) if (SDL_GameControllerGetButton(pad, sdl)) m |= bit
-    BTN(SDL_CONTROLLER_BUTTON_A, B_B); BTN(SDL_CONTROLLER_BUTTON_B, B_A);
-    BTN(SDL_CONTROLLER_BUTTON_X, B_Y); BTN(SDL_CONTROLLER_BUTTON_Y, B_X);
+    /* SNES B/A/Y/X sit at the bottom/right/left/top of the diamond. Xbox-style pads
+       name those SDL A/B/X/Y; Nintendo-style pads (SDL reports their face labels)
+       name them SDL B/A/Y/X. Map by position either way. */
+    SDL_GameControllerType t = SDL_GameControllerGetType(pad);
+    int nin = t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO
+#ifdef SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
+        || t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
+#endif
+        ;
+    if (nin) {
+        BTN(SDL_CONTROLLER_BUTTON_B, B_B); BTN(SDL_CONTROLLER_BUTTON_A, B_A);
+        BTN(SDL_CONTROLLER_BUTTON_Y, B_Y); BTN(SDL_CONTROLLER_BUTTON_X, B_X);
+    } else {
+        BTN(SDL_CONTROLLER_BUTTON_A, B_B); BTN(SDL_CONTROLLER_BUTTON_B, B_A);
+        BTN(SDL_CONTROLLER_BUTTON_X, B_Y); BTN(SDL_CONTROLLER_BUTTON_Y, B_X);
+    }
     BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, B_L); BTN(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, B_R);
     BTN(SDL_CONTROLLER_BUTTON_BACK, B_SEL); BTN(SDL_CONTROLLER_BUTTON_START, B_START);
     BTN(SDL_CONTROLLER_BUTTON_DPAD_UP, B_UP); BTN(SDL_CONTROLLER_BUTTON_DPAD_DOWN, B_DOWN);
