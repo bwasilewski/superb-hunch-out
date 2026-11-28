@@ -3,6 +3,7 @@
  * usage: spo ROM [--scale N] [--vsync] [--par] [--interp]
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
+ *        (remappable: see input.h and --dump-input-config)
  *        F5 / F9 = save / load state, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
@@ -10,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "runtime.h"
+#include "input.h"
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -17,9 +19,6 @@
 
 static Snes snes;
 static uint32_t fb[MAXW * H];
-
-enum { B_B = 0x8000, B_Y = 0x4000, B_SEL = 0x2000, B_START = 0x1000, B_UP = 0x0800, B_DOWN = 0x0400,
-       B_LEFT = 0x0200, B_RIGHT = 0x0100, B_A = 0x0080, B_X = 0x0040, B_L = 0x0020, B_R = 0x0010 };
 
 static uint8_t *load_file(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
@@ -72,65 +71,9 @@ static int state_load(const char *path) {
     return 1;
 }
 
-static uint16_t read_keys(void) {
-    const uint8_t *k = SDL_GetKeyboardState(NULL);
-    uint16_t m = 0;
-    if (k[SDL_SCANCODE_UP]) m |= B_UP;
-    if (k[SDL_SCANCODE_DOWN]) m |= B_DOWN;
-    if (k[SDL_SCANCODE_LEFT]) m |= B_LEFT;
-    if (k[SDL_SCANCODE_RIGHT]) m |= B_RIGHT;
-    if (k[SDL_SCANCODE_Z]) m |= B_B;
-    if (k[SDL_SCANCODE_X]) m |= B_A;
-    if (k[SDL_SCANCODE_A]) m |= B_Y;
-    if (k[SDL_SCANCODE_S]) m |= B_X;
-    if (k[SDL_SCANCODE_Q]) m |= B_L;
-    if (k[SDL_SCANCODE_W]) m |= B_R;
-    if (k[SDL_SCANCODE_RETURN]) m |= B_START;
-    if (k[SDL_SCANCODE_RSHIFT]) m |= B_SEL;
-    return m;
-}
-
-static SDL_GameController *pad;
-static void pad_open(void) {
-    if (pad) return;
-    for (int i = 0; i < SDL_NumJoysticks(); i++)
-        if (SDL_IsGameController(i)) { pad = SDL_GameControllerOpen(i); if (pad) return; }
-}
-static uint16_t read_pad(void) {
-    if (!pad) return 0;
-    uint16_t m = 0;
-#define BTN(sdl, bit) if (SDL_GameControllerGetButton(pad, sdl)) m |= bit
-    /* SNES B/A/Y/X sit at the bottom/right/left/top of the diamond. Xbox-style pads
-       name those SDL A/B/X/Y; Nintendo-style pads (SDL reports their face labels)
-       name them SDL B/A/Y/X. Map by position either way. */
-    SDL_GameControllerType t = SDL_GameControllerGetType(pad);
-    int nin = t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO
-#ifdef SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
-        || t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
-#endif
-        ;
-    if (nin) {
-        BTN(SDL_CONTROLLER_BUTTON_B, B_B); BTN(SDL_CONTROLLER_BUTTON_A, B_A);
-        BTN(SDL_CONTROLLER_BUTTON_Y, B_Y); BTN(SDL_CONTROLLER_BUTTON_X, B_X);
-    } else {
-        BTN(SDL_CONTROLLER_BUTTON_A, B_B); BTN(SDL_CONTROLLER_BUTTON_B, B_A);
-        BTN(SDL_CONTROLLER_BUTTON_X, B_Y); BTN(SDL_CONTROLLER_BUTTON_Y, B_X);
-    }
-    BTN(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, B_L); BTN(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, B_R);
-    BTN(SDL_CONTROLLER_BUTTON_BACK, B_SEL); BTN(SDL_CONTROLLER_BUTTON_START, B_START);
-    BTN(SDL_CONTROLLER_BUTTON_DPAD_UP, B_UP); BTN(SDL_CONTROLLER_BUTTON_DPAD_DOWN, B_DOWN);
-    BTN(SDL_CONTROLLER_BUTTON_DPAD_LEFT, B_LEFT); BTN(SDL_CONTROLLER_BUTTON_DPAD_RIGHT, B_RIGHT);
-    int lx = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
-    int ly = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
-    if (lx < -16000) m |= B_LEFT;
-    if (lx > 16000) m |= B_RIGHT;
-    if (ly < -16000) m |= B_UP;
-    if (ly > 16000) m |= B_DOWN;
-    return m;
-}
-
 int main(int argc, char **argv) {
-    const char *rom_path = NULL, *bmp = NULL, *load_st = NULL;
+    const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
+    int list_pads = 0, test_input = 0;
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9), 0 = off */
     int scale = 3, vsync = 0, par = 0, interp = 0, nosound = 0; long frames = -1;
     for (int i = 1; i < argc; i++) {
@@ -151,11 +94,49 @@ int main(int argc, char **argv) {
             const char *v = argv[++i];
             ppu_wide_fill = !strcmp(v, "mirror") ? WIDE_MIRROR : !strcmp(v, "edge") ? WIDE_EDGE : !strcmp(v, "wrap") ? WIDE_WRAP : !strcmp(v, "clip") ? WIDE_CLIP : WIDE_PAN;
         }
+        else if (!strcmp(argv[i], "--input-config") && i + 1 < argc) input_cfg = argv[++i];
+        else if (!strcmp(argv[i], "--dump-input-config")) { input_dump_defaults(stdout); return 0; }
+        else if (!strcmp(argv[i], "--list-pads")) list_pads = 1;
+        else if (!strcmp(argv[i], "--test-input")) test_input = 1;
         else if (!strcmp(argv[i], "--no-count-skew")) snes_midframe_hdma_mask = 0xFF & ~0x20;
         else if (!strcmp(argv[i], "--state") && i + 1 < argc) load_st = argv[++i];
         else if (argv[i][0] != '-') rom_path = argv[i];
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n", argv[0]); return 1; }
+    if (list_pads) {
+        if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+        input_list_pads();
+        SDL_Quit();
+        return 0;
+    }
+    if (test_input) {                                   /* print SNES buttons as they are pressed; Esc or close to quit */
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+        SDL_Window *tw = SDL_CreateWindow("spo input test (focus this window; Esc quits)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480, 120, 0);
+        input_init(input_cfg);
+        static const struct { uint16_t bit; const char *name; } names[] = {
+            { 0x0800, "Up" }, { 0x0400, "Down" }, { 0x0200, "Left" }, { 0x0100, "Right" }, { 0x8000, "B" }, { 0x0080, "A" },
+            { 0x4000, "Y" }, { 0x0040, "X" }, { 0x0020, "L" }, { 0x0010, "R" }, { 0x2000, "Select" }, { 0x1000, "Start" } };
+        printf("Press buttons; Esc or closing the window quits.\n");
+        uint16_t last = 0; int run = 1;
+        while (run) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) run = 0;
+                else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
+            }
+            uint16_t now = input_poll();
+            if (now != last) {
+                printf("held:");
+                for (unsigned k = 0; k < sizeof names / sizeof *names; k++) if (now & names[k].bit) printf(" %s", names[k].name);
+                printf("%s\n", now ? "" : " (none)");
+                fflush(stdout);
+                last = now;
+            }
+            SDL_Delay(5);
+        }
+        input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
+        return 0;
+    }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -180,7 +161,7 @@ int main(int argc, char **argv) {
     sram_load(srm);
     if (load_st && !state_load(load_st)) { fprintf(stderr, "cannot load state %s\n", load_st); return 1; }
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     int ww = (par ? W * 8 / 7 : W) * scale, wh = H * scale;
     SDL_Window *win = SDL_CreateWindow("Super Punch-Out!! (native)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        ww, wh, SDL_WINDOW_RESIZABLE);
@@ -190,7 +171,7 @@ int main(int argc, char **argv) {
     SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-    pad_open();
+    input_init(input_cfg);
 
     int running = 1, paused = 0, fast = 0, fullscreen = 0, muted = nosound;
     SDL_AudioDeviceID adev = 0;
@@ -210,8 +191,7 @@ int main(int argc, char **argv) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
-            else if (e.type == SDL_CONTROLLERDEVICEADDED) pad_open();
-            else if (e.type == SDL_CONTROLLERDEVICEREMOVED) { if (pad) SDL_GameControllerClose(pad); pad = NULL; pad_open(); }
+            else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: running = 0; break;
@@ -238,7 +218,7 @@ int main(int argc, char **argv) {
         }
         fast = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB];
         if (!paused) {
-            snes.joy[0] = read_keys() | read_pad();
+            snes.joy[0] = input_poll();
             int runs = fast ? 4 : 1;
             while (runs--) {
                 snes_run_frame(&snes); frame++; fps_frames++;
@@ -284,7 +264,7 @@ int main(int argc, char **argv) {
     }
     sram_save(srm);
     if (adev) SDL_CloseAudioDevice(adev);
-    if (pad) SDL_GameControllerClose(pad);
+    input_shutdown();
     SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
     return 0;
 }

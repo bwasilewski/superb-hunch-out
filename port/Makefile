@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -25,6 +25,9 @@ $(OBJ)/runner_r.o: $(EMU)/runner.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -DUSE_RECOMP -MMD -MP -c -o $@ $<
 $(OBJ)/main.o: main.c
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/input.o: input.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/runtime.o: runtime.c
