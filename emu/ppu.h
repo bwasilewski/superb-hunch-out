@@ -21,6 +21,7 @@ typedef struct Ppu {
 
     /* stats for the probe tool: how often each BG mode was selected */
     uint32_t mode_writes[8];
+    uint32_t reg_nonzero[64];   /* writes of a non-zero value to $2100-$213F */
 } Ppu;
 
 void ppu_write(Ppu *p, uint16_t reg, uint8_t v);

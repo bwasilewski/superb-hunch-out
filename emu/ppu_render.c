@@ -24,7 +24,7 @@ static int tile_pixel(const Ppu *p, uint32_t tile_byte_addr, int bpp, int px, in
     return v;
 }
 
-typedef struct { uint16_t color; uint8_t prio; uint8_t valid; } Pix;
+typedef struct { uint16_t color; uint8_t prio; uint8_t valid; uint8_t idx; } Pix;
 
 static void bg_line(const Ppu *p, int n, int bpp, int y, Pix *out0, Pix *out1) {
     /* out0[x]/out1[x]: pixel for tile priority 0 / 1. */
@@ -64,7 +64,7 @@ static void bg_line(const Ppu *p, int n, int bpp, int y, Pix *out0, Pix *out1) {
         Pix *o = prio ? out1 : out0;
         if (c) {
             int idx = bpp == 8 ? c : pal_base + pal * (1 << bpp) + c;
-            o[x].color = p->cgram[idx & 0xFF]; o[x].valid = 1;
+            o[x].color = p->cgram[idx & 0xFF]; o[x].valid = 1; o[x].idx = idx & 0xFF;
         }
     }
 }
@@ -110,9 +110,31 @@ static void sprite_line(const Ppu *p, int y, Pix spr[4][256]) {
             n |= (nt << 8);
             uint32_t ta = name_base + (uint32_t)(n & 0xFF) * 32 + ((n & 0x100) ? gap : 0);
             int c = tile_pixel(p, ta & 0xFFFF, 4, sx & 7, dy & 7);
-            if (c) { spr[prio][x].color = p->cgram[128 + pal * 16 + c]; spr[prio][x].valid = 1; }
+            if (c) { spr[prio][x].color = p->cgram[128 + pal * 16 + c]; spr[prio][x].valid = 1; spr[prio][x].idx = 128 + pal * 16 + c; }
         }
     }
+}
+
+/* Window: does (one,two) with the given enable/invert/mask select this pixel? */
+static int win_test(int one_en, int one, int two_en, int two, int mask) {
+    if (!one_en) return two && two_en;
+    if (!two_en) return one;
+    if (mask == 0) return one | two;
+    if (mask == 1) return one & two;
+    return (one ^ two) == 3 - mask;
+}
+
+typedef struct { uint16_t color; int kind; int transparent; int idx; } Top;   /* kind: 0-3 BG, 4 OBJ, 5 backdrop */
+
+static uint16_t blend_rgb(uint16_t a, uint16_t b, int sub, int half) {
+    int out = 0;
+    for (int sh = 0; sh <= 10; sh += 5) {
+        int x = (a >> sh) & 31, y = (b >> sh) & 31, r;
+        if (!sub) { r = x + y; if (half) r >>= 1; else if (r > 31) r = 31; }
+        else { r = x - y; if (r < 0) r = 0; if (half) r >>= 1; }
+        out |= r << sh;
+    }
+    return (uint16_t)out;
 }
 
 void ppu_render_line(Ppu *p, int y, uint32_t *out) {
@@ -124,10 +146,11 @@ void ppu_render_line(Ppu *p, int y, uint32_t *out) {
     Pix spr[4][256];
     memset(bg, 0, sizeof bg);
     memset(spr, 0, sizeof spr);
+    int layers = p->tm | p->ts;
     if (mode < 4)
         for (int n = 0; n < 4; n++)
-            if ((p->tm & (1 << n)) && bpp_tab[mode][n]) bg_line(p, n, bpp_tab[mode][n], y, bg[n][0], bg[n][1]);
-    if (p->tm & 0x10) sprite_line(p, y, spr);
+            if ((layers & (1 << n)) && bpp_tab[mode][n]) bg_line(p, n, bpp_tab[mode][n], y, bg[n][0], bg[n][1]);
+    if (layers & 0x10) sprite_line(p, y, spr);
 
     /* layer order, front to back; entries: kind (0-3 BG, 4 OBJ), prio */
     typedef struct { int kind, prio; } L;
@@ -139,12 +162,64 @@ void ppu_render_line(Ppu *p, int y, uint32_t *out) {
     if (mode == 0) { order = m0; nl = 12; }
     else if (mode == 1) { if (p->bgmode & 8) { order = m1b; nl = 10; } else { order = m1a; nl = 10; } }
     else { order = m2; nl = 8; }
+
+    /* window setup (per scanline registers; positions may change via HDMA) */
+    int wsel[6];        /* per layer: bit0 W1 invert, bit1 W1 enable, bit2 W2 invert, bit3 W2 enable */
+    wsel[0] = p->w12sel & 15; wsel[1] = p->w12sel >> 4; wsel[2] = p->w34sel & 15; wsel[3] = p->w34sel >> 4;
+    wsel[4] = p->wobjsel & 15; wsel[5] = p->wobjsel >> 4;
+    int wmask[6] = { p->wbglog & 3, (p->wbglog >> 2) & 3, (p->wbglog >> 4) & 3, (p->wbglog >> 6) & 3,
+                     p->wobjlog & 3, (p->wobjlog >> 2) & 3 };
+    int any_window = p->tmw | p->tsw | ((p->cgwsel & 0xF0) != 0) | ((p->wobjsel & 0xF0) != 0);
+
+    int cg_above = (p->cgwsel >> 6) & 3, cg_below = (p->cgwsel >> 4) & 3;
+    int sub_blend = (p->cgwsel >> 1) & 1;
+    int math_sub = (p->cgadsub >> 7) & 1, math_half = (p->cgadsub >> 6) & 1;
+    uint16_t fixed = p->coldata_r | (p->coldata_g << 5) | (p->coldata_b << 10);
+    int one_active = 0, one_stopped = 0, two_active = 0, two_stopped = 0;
+
     for (int x = 0; x < 256; x++) {
-        uint16_t c = p->cgram[0];
-        for (int k = 0; k < nl; k++) {
-            const Pix *px = order[k].kind == 4 ? &spr[order[k].prio][x] : &bg[order[k].kind][order[k].prio][x];
-            if (px->valid) { c = px->color; break; }
+        int wt[6] = {0, 0, 0, 0, 0, 0};
+        if (any_window) {
+            if (x == p->wh[0]) one_active = 1;
+            if (x == p->wh[2]) two_active = 1;
+            int one = one_active && !one_stopped, two = two_active && !two_stopped;
+            if (x == p->wh[1]) one_stopped = 1;
+            if (x == p->wh[3]) two_stopped = 1;
+            for (int k = 0; k < 6; k++)
+                wt[k] = win_test((wsel[k] >> 1) & 1, one ^ (wsel[k] & 1), (wsel[k] >> 3) & 1, two ^ ((wsel[k] >> 2) & 1), wmask[k]);
         }
-        out[x] = rgb(c, bright);
+        Top top[2];     /* [0] main screen, [1] subscreen */
+        for (int scr = 0; scr < 2; scr++) {
+            int enabled = scr ? p->ts : p->tm, wen = scr ? p->tsw : p->tmw;
+            top[scr] = (Top){ p->cgram[0], 5, 1, 0 };
+            for (int k = 0; k < nl; k++) {
+                int kind = order[k].kind;
+                if (!(enabled & (1 << kind))) continue;
+                const Pix *px = kind == 4 ? &spr[order[k].prio][x] : &bg[kind][order[k].prio][x];
+                if (!px->valid) continue;
+                if ((wen & (1 << kind)) && wt[kind]) continue;          /* masked by window */
+                top[scr] = (Top){ px->color, kind, 0, px->idx };
+                break;
+            }
+        }
+        /* colour window decides forced-black (main) and math prevention */
+        int cwin = wt[5];
+        int arr_above[4] = { 1, cwin, !cwin, 0 }, arr_below[4] = { 1, cwin, !cwin, 0 };
+        int above_visible = arr_above[cg_above], math_ok = arr_below[cg_below];
+
+        Top m = top[0];
+        int layer_en;
+        if (m.kind == 5) layer_en = (p->cgadsub >> 5) & 1;
+        else if (m.kind == 4) layer_en = ((p->cgadsub >> 4) & 1) && m.idx >= 192;
+        else layer_en = (p->cgadsub >> m.kind) & 1;
+        uint16_t result;
+        if (!(layer_en && math_ok)) {
+            result = above_visible ? m.color : 0;
+        } else {
+            int use_sub = sub_blend, half = math_half && above_visible;
+            if (sub_blend && top[1].transparent) { use_sub = 0; half = 0; }
+            result = blend_rgb(above_visible ? m.color : 0, use_sub ? top[1].color : fixed, math_sub, half);
+        }
+        out[x] = rgb(result, bright);
     }
 }

@@ -20,6 +20,7 @@ static void vram_prefetch(Ppu *p) {
 }
 
 void ppu_write(Ppu *p, uint16_t reg, uint8_t v) {
+    if (v && reg >= 0x2100 && reg < 0x2140) p->reg_nonzero[reg - 0x2100]++;
     switch (reg) {
     case 0x2100: p->inidisp = v; break;
     case 0x2101: p->obsel = v; break;

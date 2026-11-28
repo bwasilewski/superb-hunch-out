@@ -314,6 +314,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "PPU: bgmode=%02X inidisp=%02X tm=%02X ts=%02X obsel=%02X setini=%02X bgsc=%02X,%02X,%02X,%02X nba=%02X,%02X\n",
                 p->bgmode, p->inidisp, p->tm, p->ts, p->obsel, p->setini,
                 p->bgsc[0], p->bgsc[1], p->bgsc[2], p->bgsc[3], p->bgnba[0], p->bgnba[1]);
+        fprintf(stderr, "non-zero writes:");
+        for (int i = 0x23; i <= 0x33; i++) fprintf(stderr, " %04X:%u", 0x2100 + i, p->reg_nonzero[i]);
+        fprintf(stderr, " 2106:%u\n", p->reg_nonzero[6]);
         fprintf(stderr, "BGMODE writes by mode:");
         for (int i = 0; i < 8; i++) fprintf(stderr, " %d:%u", i, p->mode_writes[i]);
         fprintf(stderr, "\n");
