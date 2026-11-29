@@ -1,0 +1,375 @@
+# Super Punch-Out!! (SNES) native port
+
+A native C reimplementation of the SNES game *Super Punch-Out!!* (USA), built from **your own copy of the ROM**,
+with modern options on top: widescreen, rebindable controls, picture filters, rewind, colour customisation, cheats,
+turbo and more.
+
+It is not an emulator you load other games into. A static recompiler turns this one game's 65816 code into C, and a
+small hardware core (CPU, SPC700, S-DSP, PPU) runs everything the recompiled code doesn't cover. Timing is identical
+between the recompiled and interpreted paths.
+
+> **This repository does not contain the game.** You must supply your own legally obtained ROM. No ROM, graphics,
+> audio or save data is distributed here, and the build refuses to produce anything without your file.
+> See [Legal](#legal).
+
+**Status:** works on Linux and is tested by the author there. Windows and Android are planned, not built yet.
+
+---
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Features](#features)
+- [Controls](#controls)
+- [The options menu](#the-options-menu)
+- [Configuration files](#configuration-files)
+- [Command line](#command-line)
+- [Building and requirements](#building-and-requirements)
+- [How it works](#how-it-works)
+- [Testing](#testing)
+- [Project layout](#project-layout)
+- [Roadmap](#roadmap)
+- [Credits](#credits)
+- [Legal](#legal)
+
+---
+
+## Quick start
+
+You need the USA ROM with this SHA-1:
+
+```
+3604c855790f37db567e9b425252625045f86697
+```
+
+```sh
+mkdir -p baserom
+cp /path/to/your/rom.sfc baserom/spo_usa.sfc
+sha1sum baserom/spo_usa.sfc            # must match the hash above
+
+tools/regen_port.sh                    # generates the C from your ROM and builds (about 1-2 minutes)
+build/port/spo baserom/spo_usa.sfc     # play
+```
+
+Press **F1** (or the gamepad **Home** button) in game for the options menu. Everything in it is saved automatically.
+
+The recompiled C (`port/gen/`) is generated from your ROM on your machine and is never committed.
+
+---
+
+## Features
+
+### Presentation
+- **Widescreen** (16:9 by default, any ratio via `--widescreen W:H`, toggle with F10). The picture is rendered wider
+  by the PPU itself, and the ring backdrop is slid so the wide view never runs off the artwork. It never changes game
+  state, and at 4:3 the output is byte-identical to the original. Ratios wider than about 19:9 would run past the
+  backdrop art.
+- **Picture filters:** nearest, smooth, sharp, scanlines, CRT. **Integer scaling** with black borders. (F3 cycles
+  filters.)
+- **Knockdown-count effects** (the translucency and italic skew on the count) are reproduced.
+- **Gloves and shorts colours.** Pick a preset or build a custom RGB colour with a live preview. Recolouring happens at
+  render time, only in fights. (F6 / F7 cycle, Shift goes backwards.)
+- **Screenshots** (F12) as PNG, and on-screen messages for every hotkey.
+
+### Controls
+- **Fully rebindable** keyboard, gamepad and raw-joystick bindings, in the menu or in `input.cfg`.
+- **Gamepads** map by position, so a Nintendo-layout pad reports the right buttons. Unmapped pads fall back to the raw
+  joystick. `--list-pads` shows what is detected.
+- **Dodge on the shoulder buttons** by default (the game ignores the SNES L/R buttons, so they would be wasted).
+- **Turbo** auto-repeat for chosen buttons, and a **one-slot macro** recorder (see [Controls](#controls)).
+
+### Playing
+- **Rewind** (hold Backspace or the left trigger) with 0 to 60 seconds of history, about 2 KB per frame.
+- **Save states** in 9 slots (keys 1-9 pick, F5 saves, F9 loads), and normal battery saves (`.srm`).
+- **Fast-forward** (hold Tab or the right trigger) at 2x, 4x or 8x, with an on-screen speed banner.
+- **Pause** (P), **auto-pause** when the window loses focus, **mute** (M), fullscreen (F11).
+- **Reset game** and **Quit game** from the menu, each with a confirmation. A reset keeps your battery save.
+
+### Audio
+- **Volume**, **stereo width**, a **low-pass** filter, and a choice of **sample interpolation** (the real chip's
+  Gaussian filter by default, or the brighter linear or cubic). With the defaults the sound matches the hardware's
+  algorithm exactly. Per-voice muting is available through the config file.
+
+### Cheats
+- **Infinite stamina** (only during a bout) and **custom RAM patches** (`ADDR:VALUE` lines written every frame).
+  See `docs/ram_map.md` for the verified addresses.
+
+Anything that changes the game (cheats, turbo, macros) is treated as "assisted" play, so future stats and records can
+keep it apart.
+
+---
+
+## Controls
+
+### Default keyboard
+
+| Key | Action |
+|---|---|
+| Arrow keys | D-pad |
+| Z / X | B / A |
+| A / S | Y / X |
+| Q / W | L / R (dodge left / right) |
+| Enter | Start |
+| Right Shift | Select |
+| F1 | Options menu |
+| Esc | Quit (or close the menu) |
+| P | Pause |
+| M | Mute |
+| Tab (hold) | Fast-forward |
+| Backspace (hold) | Rewind |
+| 1-9 | Choose save-state slot |
+| F5 / F9 | Save / load state in the chosen slot |
+| F3 | Next picture filter |
+| F6 / F7 | Next gloves / shorts colour (Shift for previous) |
+| F10 | Widescreen on / off |
+| F11 | Fullscreen |
+| F12 | Screenshot |
+| F2 | Turbo on / off |
+| F4 | Start / stop recording a macro |
+| F8 | Play (or cancel) the macro |
+
+### Default gamepad
+
+The face buttons map by position: south = B, east = A, west = Y, north = X. Shoulder buttons dodge. Back = Select,
+Start = Start, **Home** (or right-stick click) opens the menu, the left trigger rewinds and the right trigger
+fast-forwards.
+
+Everything above can be rebound from **F1 -> CONTROLS** (A replaces a binding, Y adds one) or in `input.cfg`.
+`build/port/spo --dump-input-config` prints the full list of names and the defaults.
+
+### Turbo and macro
+
+- **Turbo:** a chosen set of buttons (`Y B`, `B`, `Y`, `A X` or all face buttons) alternates pressed and released
+  while held. The speed is adjustable. Turn it on with F2 or in the menu. A small `[TURBO]` tag shows in the window
+  title.
+- **Macro:** press F4, perform some inputs, press F4 again to save them (up to 60 seconds, idle time at both ends is
+  trimmed). F8 plays them back, merged with whatever you press at the same time, and F8 again cancels. It is stored in
+  `turbo.cfg`.
+- Both run once per emulated frame, so they are frame-accurate even in fast-forward.
+
+---
+
+## The options menu
+
+Open with **F1** or the gamepad **Home** button. Up / Down choose a row, Left / Right change the value, A confirms,
+B or Esc backs out.
+
+| Row | What it does |
+|---|---|
+| Gloves, Shorts | Colour presets, or A for a custom RGB colour |
+| Filter, Widescreen, Integer scale | Picture settings |
+| Rewind | Length of history (off, 10, 20, 40 or 60 seconds) |
+| Fast forward | 2x, 4x or 8x |
+| Auto pause | Pause when the window loses focus |
+| Volume, Interpolation, Low pass, Stereo | Audio |
+| Inf stamina, RAM patches | Cheats |
+| Turbo, Turbo keys, Turbo speed, Macro | Turbo and the macro slot |
+| Controls | The rebinding screen |
+| Reset colors | Back to the game's own colours |
+| Reset game, Quit game | With a yes / no confirmation |
+
+---
+
+## Configuration files
+
+Settings live in `~/.config/spo/` (or `$XDG_CONFIG_HOME/spo/`). They are plain `key = value` text, are written by the
+menu, and are safe to edit by hand. Each has a command-line override (see below).
+
+| File | Contents |
+|---|---|
+| `input.cfg` | Button and action bindings |
+| `video.cfg` | Filter, widescreen, integer scale, rewind length, fast-forward speed, auto-pause |
+| `colors.cfg` | Gloves and shorts colours |
+| `audio.cfg` | Volume, interpolation, low-pass, stereo width, voice mutes |
+| `cheats.cfg` | Infinite stamina, custom RAM patches |
+| `turbo.cfg` | Turbo set and rate, the stored macro |
+
+Next to your ROM the game writes `<rom>.srm` (the battery save), `<rom>.state` (state slot 1) and `<rom>.N.state`
+(slots 2-9). Screenshots go to `~/Pictures/spo`, or `./screenshots` if that folder doesn't exist.
+
+> **Save states hold raw emulated memory, which includes game data.** They are git-ignored here. Don't share them.
+
+Examples:
+
+```
+# input.cfg: one SNES button per line, bindings separated by commas
+b = key:Z, pad:south, joy:0
+
+# audio.cfg
+interpolation = cubic
+lowpass = soft
+
+# cheats.cfg
+infinite_stamina = on
+ram = 089C:FF        # applied only when custom_ram = on
+custom_ram = on
+```
+
+---
+
+## Command line
+
+```
+build/port/spo ROM [options]
+```
+
+| Option | Meaning |
+|---|---|
+| `--scale N` | Initial window scale |
+| `--vsync` | Use the display's vertical sync |
+| `--par` | Stretch to the SNES pixel aspect ratio |
+| `--interp` | Use the interpreter only (no recompiled blocks); slower, for comparison |
+| `--widescreen [W:H]`, `--no-widescreen` | Widescreen ratio, or the original 4:3 |
+| `--filter nearest\|smooth\|sharp\|scanlines\|crt` | Picture filter |
+| `--integer-scale`, `--no-integer-scale` | Whole-number scale factors only |
+| `--rewind SECONDS` | History length |
+| `--gloves COLOR`, `--shorts COLOR`, `--list-colors` | Player colours |
+| `--state FILE` | Load a state file at start |
+| `--mute` | No sound |
+| `--list-pads` | Print the detected controllers and exit |
+| `--test-input` | Print SNES buttons as you press them (Esc quits); handy for checking bindings |
+| `--dump-input-config` | Print the default bindings and exit |
+| `--input-config`, `--video-config`, `--colors-config`, `--audio-config`, `--cheats-config`, `--turbo-config FILE` | Use a different config file |
+| `--frames N`, `--bmp FILE` | Headless self-test: run N frames and save the last one (used by the tests) |
+
+Headless runs need `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`. Always pass the `--*-config` overrides in scripts,
+because menu and hotkey code saves to `~/.config/spo/`.
+
+---
+
+## Building and requirements
+
+**To play (Linux):**
+
+- a C compiler and `make`
+- SDL2 development files (for example `sdl2` on Arch / Manjaro, `libsdl2-dev` on Debian / Ubuntu)
+- Python 3 (the generator scripts use only the standard library; run them with `python3 -I`)
+- your ROM at `baserom/spo_usa.sfc`
+
+Then `tools/regen_port.sh` generates `port/gen/` from the ROM and builds `build/port/spo`. After editing C code,
+`make -C port -j8` is enough.
+
+**Optional, for the byte-for-byte verification:**
+
+- `cc65` (the assembler `ca65` and linker `ld65`), built into `tools/cc65/`, to run `make compare`. This reassembles
+  the converted bank sources and checks that the output is identical to your ROM.
+- `tools/regen.sh` generates those bank sources (`src/bank_*.s`) from your ROM and `analysis/coverage.txt`.
+
+**Generated, never committed:** `port/gen/` (recompiled C), `src/bank_*.s` (disassembly), `build/`, `baserom/*.sfc`,
+`*.srm`, `*.state`.
+
+Windows and Android builds are planned (see [Roadmap](#roadmap)).
+
+---
+
+## How it works
+
+```
+ your ROM --+--> tools/disasm.py ----> src/bank_XX.s     (verifies byte-identical with cc65: make compare)
+            |
+            +--> tools/recomp.py ----> port/gen/*.c      (65816 basic blocks as C)
+                                           |
+        emu/ (CPU, SPC700, S-DSP, PPU) <---+--- port/runtime.c (runs recompiled blocks, falls back to the interpreter)
+                       |
+                       +--> port/ (SDL2 front end: window, input, menu, audio, filters, rewind, ...)
+```
+
+- **Emulation core (`emu/`).**
+  - `cpu.c` and `cpu_ops.h`: the 65816. It passes all 294,346 SingleStepTests vectors.
+  - `spc700.c`: the sound CPU. It passes all 199,703 SingleStepTests vectors.
+  - `dsp.c`: the S-DSP, an independent rewrite that follows the ares implementation (see [Credits](#credits)).
+  - `ppu.c`, `ppu_render.c`: background modes 0-3, sprites, HDMA, sub-screen, colour math and windows. Mosaic, hi-res
+    and Mode 7 are not implemented because the game doesn't use them. Widescreen and recolouring live here.
+  - `snes.c`: bus, DMA / HDMA, timing and the audio glue.
+- **Static recompiler (`tools/recomp.py`).** Turns the 65816 basic blocks that the game actually executes
+  (`analysis/coverage.txt`) into C. Recompiled and interpreted code share one cost model, so timing is identical.
+- **Hybrid runtime (`port/runtime.c`).** Runs recompiled blocks. It falls back to the interpreter for code in RAM,
+  unknown jump targets and any guard failure.
+- **Front end (`port/`).** `main.c` (window, loop, hotkeys, states), `input.c` (bindings), `menu.c` (the F1 menu and
+  its font), `colors.c`, `filter.c`, `settings.c`, `audio.c`, `hooks.c` (cheats), `turbo.c`, `rewind.c`, `png.c`.
+
+Design rules that matter if you work on the code:
+
+- **Don't change the layout of the `Snes` struct casually.** Save states are raw copies guarded by `sizeof`, so a layout
+  change invalidates every saved state. Front-end options live in globals instead.
+- **Defaults must leave the game exactly as it was.** Every new option is off or neutral by default, and the emulation
+  hashes must stay identical.
+- **Never commit ROM-derived data.**
+
+---
+
+## Testing
+
+| Command | What it checks |
+|---|---|
+| `make -C emu test` | 65816 conformance (downloads the vectors once; needs network) |
+| `make -C emu test-spc` | SPC700 conformance (same) |
+| `make -C port fuzz` | Every recompiled block against the interpreter |
+| `make -C port test-input` | Controls rebinding logic with a fake keyboard |
+| `make -C port test-rewind` | 900 real frames recorded, stepped back, every state byte-identical |
+| `make -C port test-audio` | Audio options, and each interpolation mode against the real emulator |
+| `make -C port test-hooks` | Cheats config and infinite stamina against the real emulator |
+| `make -C port test-turbo` | Turbo and macro logic |
+
+The ROM-dependent tests skip themselves if `baserom/spo_usa.sfc` is missing.
+
+**Interpreter versus recompiled equivalence.** Run `build/emu/runner` (interpreter) and `build/port/runner_recomp
+--recomp` with identical `--input` and `--hash 50` arguments and compare the output. The hashes include audio. After
+touching timing or PPU code, the 256-wide picture output must also be unchanged. The input format for scripted runs
+(`FRAME:MASK:HOLD,...`) and example commands are in `docs/PIPELINE.md`.
+
+---
+
+## Project layout
+
+```
+emu/            hardware core and its conformance tests, plus a headless runner
+port/           SDL2 front end, runtime, menu, settings, cheats, turbo, rewind, tests
+tools/          disassembler, recompiler, generators, regeneration scripts
+analysis/       coverage.txt: which instructions the game executes (drives the disassembler and recompiler)
+docs/           PIPELINE.md (build pipeline), ram_map.md (work-RAM addresses), THIRD_PARTY.md
+src/            converted bank sources (generated from your ROM)
+baserom/        put your ROM here (git-ignored); spo_usa.sha1 is the expected hash
+```
+
+---
+
+## Roadmap
+
+Done: widescreen, input remapping, gloves and shorts colours, filters and scaling, rewind, save slots, audio options,
+cheats (infinite stamina, RAM patches), turbo and macro, fast-forward banner, reset and quit.
+
+Planned:
+
+- Training mode, difficulty presets, boss rush and time attack, a stats screen. These need more reverse engineering
+  of the game's state (current opponent, circuit, round state, damage and AI tables); see `docs/ram_map.md`.
+- HUD margin panels for widescreen, a configurable message position.
+- Frame pacing options, including run-ahead for lower input latency.
+- Windows and Android builds, with a first-run ROM picker and hash check.
+- Bug fixes behind an "original behaviour" toggle.
+
+---
+
+## Credits
+
+- **ares** (ISC licence): `emu/dsp.c` follows the algorithm and documented hardware quirks of ares' S-DSP. See
+  `docs/THIRD_PARTY.md` for the full notice.
+- **SingleStepTests** (65816 and SPC700): conformance vectors, downloaded on demand and never committed.
+- **Yoshifanatic1's Super Punch-Out!! disassembly**: its RAM map was the starting point for `docs/ram_map.md`; every
+  address listed there was re-checked in this emulator.
+- **cc65**: assembler and linker for the byte-identical check.
+- **SDL2**: window, input and audio.
+
+---
+
+## Legal
+
+*Super Punch-Out!!* is a trademark and copyrighted work of Nintendo. This project is an independent, unofficial
+fan project and is not affiliated with or endorsed by Nintendo.
+
+This repository is meant to contain **only original code and tooling**: no ROM, no graphics, no audio, no save data
+and no save states. You must provide your own legally obtained copy of the game, and everything derived from it is
+generated on your machine. Do not open issues or pull requests that attach ROMs, save states or other copyrighted
+material.
+
+No licence has been chosen for this project's own code yet.
