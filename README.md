@@ -10,7 +10,9 @@ between the recompiled and interpreted paths.
 
 > **This repository does not contain the game.** You must supply your own legally obtained ROM. No ROM, graphics,
 > audio or save data is distributed here, and the build refuses to produce anything without your file.
-> See [Legal](#legal).
+>
+> **This is a personal, educational project.** It exists to study how the game works and to explore static
+> recompilation. It is not intended for piracy and is not a way to get the game. See [Legal](#legal).
 
 **Status:** works on Linux and is tested by the author there. Windows and Android are planned, not built yet.
 
@@ -367,9 +369,13 @@ Planned:
 *Super Punch-Out!!* is a trademark and copyrighted work of Nintendo. This project is an independent, unofficial
 fan project and is not affiliated with or endorsed by Nintendo.
 
-This repository is meant to contain **only original code and tooling**: no ROM, no graphics, no audio, no save data
-and no save states. You must provide your own legally obtained copy of the game, and everything derived from it is
-generated on your machine. Do not open issues or pull requests that attach ROMs, save states or other copyrighted
-material.
+This project is for **educational and personal use only**. This repository contains **only original code and
+tooling**: no ROM, no graphics, no audio, no save data and no save states. The disassembly (`src/bank_*.s`) and the
+recompiled C (`port/gen/`) are derived from the game, so they are **generated on your own machine from your own ROM**
+and are git-ignored; they are never part of this repository. You must provide your own legally obtained copy of the
+game for anything here to run.
+
+Do not open issues or pull requests that attach ROMs, save states, disassembly output or other copyrighted material,
+and please don't share any of those files.
 
 No licence has been chosen for this project's own code yet.

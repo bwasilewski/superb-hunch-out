@@ -9,6 +9,9 @@ __pycache__/
 *.pyc
 port/gen/
 
+# disassembly of the game: generated from your own ROM by tools/regen.sh (derived from the game, so never committed)
+src/bank_*.s
+
 # save data and save states (the latter hold raw ROM-derived memory)
 *.srm
 *.state
