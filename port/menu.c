@@ -14,8 +14,8 @@
 enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH, ROW_STAMINA, ROW_CUSTOMRAM, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO, ROW_CONTROLS, ROW_RESET, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO", "INF STAMINA", "RAM PATCHES", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "CONTROLS", "RESET COLORS", "CLOSE" };
+enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH, ROW_STAMINA, ROW_CUSTOMRAM, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO, ROW_CONTROLS, ROW_RESET, ROW_RESETGAME, ROW_QUIT, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO", "INF STAMINA", "RAM PATCHES", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "CONTROLS", "RESET COLORS", "RESET GAME", "QUIT GAME", "CLOSE" };
 #define MAIN_VISIBLE 9
 static int main_scroll;
 static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of history */
@@ -23,6 +23,7 @@ static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of hi
 
 /* controls screen: 0 = not shown, 1 = list of buttons, 2 = listening for the new key / pad button */
 static int ctl_mode, ctl_sel, ctl_scroll, ctl_add;
+static int confirm;                                /* 0 = none, else the row (ROW_RESETGAME / ROW_QUIT) waiting for a yes or no */
 #define CTL_VISIBLE 9
 static const int fast_choices[] = { 2, 4, 8 };
 static int ctl_rows(void) { return input_button_count() + 2; }      /* the buttons, then RESET and BACK */
@@ -33,8 +34,8 @@ static int entry_preset, entry_rgb;                /* what to restore if the cus
 static uint16_t prev_pad;
 static int hold_bit, hold_frames;
 
-void menu_open(void) { is_open = 1; sel = 0; main_scroll = 0; custom_mode = 0; ctl_mode = 0; prev_pad = 0xFFFF; hold_bit = 0; }
-void menu_close(void) { is_open = 0; custom_mode = 0; ctl_mode = 0; }
+void menu_open(void) { is_open = 1; sel = 0; main_scroll = 0; custom_mode = 0; ctl_mode = 0; confirm = 0; prev_pad = 0xFFFF; hold_bit = 0; }
+void menu_close(void) { is_open = 0; custom_mode = 0; ctl_mode = 0; confirm = 0; }
 int menu_capturing(void) { return is_open && ctl_mode == 2; }
 int menu_active(void) { return is_open; }
 
@@ -103,6 +104,12 @@ static int change_video(int row, int dir) {
 int menu_update(uint16_t pad, int esc) {
     if (!is_open) return 0;
     int changed = 0;
+    if (confirm) {                                    /* "are you sure?" for reset / quit: A = yes, B or Esc = no */
+        if (fire(pad, PAD_A) || fire(pad, PAD_START)) { changed = confirm == ROW_QUIT ? MENU_QUIT : MENU_RESET_GAME; confirm = 0; }
+        else if (fire(pad, PAD_B) || esc) confirm = 0;
+        prev_pad = pad;
+        return changed;
+    }
     if (ctl_mode == 2) {                              /* waiting for the player to press the new key or pad button */
         int r = input_capture_poll(ctl_sel, ctl_add);
         if (esc || r != 0) ctl_mode = 1;
@@ -176,6 +183,7 @@ int menu_update(uint16_t pad, int esc) {
             if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) { ctl_mode = 1; ctl_sel = 0; ctl_scroll = 0; }
         } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
             if (sel == ROW_RESET) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = MENU_COLORS_CHANGED; }
+            else if (sel == ROW_RESETGAME || sel == ROW_QUIT) confirm = sel;
             else menu_close();
         }
         if (is_open && (fire(pad, PAD_B) || esc)) menu_close();
@@ -325,6 +333,14 @@ void menu_draw(uint32_t *ov, int w, int h) {
         if (main_scroll > 0) text(&c, px + pw - 20, py + 30, "[", GOLD, 1);
         if (main_scroll + MAIN_VISIBLE < ROWS) text(&c, px + pw - 20, py + 30 + MAIN_VISIBLE * ROW_H - 4, "]", GOLD, 1);
         text(&c, px + 10, py + ph - 16, sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: CLOSE" : sel == ROW_CONTROLS ? "A: OPEN   B: CLOSE" : sel >= ROW_RESET ? "A: SELECT   B: CLOSE" : "</>: CHANGE   B: CLOSE", DIM, 1);
+        if (confirm) {
+            rect(&c, px + 14, py + 62, pw - 28, 76, 0xFF0C1030); frame(&c, px + 14, py + 62, pw - 28, 76, GOLD);
+            const char *q = confirm == ROW_QUIT ? "QUIT THE GAME?" : "RESET THE GAME?";
+            const char *n = confirm == ROW_QUIT ? "YOUR SAVE FILE IS KEPT" : "SAVE FILE KEPT, BOUT LOST";
+            text(&c, px + (pw - text_w(q, 1)) / 2, py + 72, q, GOLD, 1);
+            text(&c, px + (pw - text_w(n, 1)) / 2, py + 90, n, DIM, 1);
+            text(&c, px + (pw - text_w("A: YES   B: NO", 1)) / 2, py + 112, "A: YES   B: NO", TXT, 1);
+        }
     } else {
         char t[48]; snprintf(t, sizeof t, "CUSTOM %s", custom_which ? "SHORTS" : "GLOVES");
         text(&c, px + 14, py + 28, t, TXT, 1);

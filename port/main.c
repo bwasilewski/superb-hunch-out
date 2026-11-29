@@ -187,6 +187,20 @@ static int state_load(const char *path) {
     return 1;
 }
 
+/* Power-cycle the emulated console: everything starts over, but the battery save (SRAM) survives, as on hardware. */
+static void game_reset(void) {
+    static uint8_t sram_keep[sizeof snes.sram];
+    Snes keep = snes;
+    memcpy(sram_keep, snes.sram, sizeof sram_keep);
+    snes_init(&snes, keep.rom, keep.rom_size);
+    snes.fb = keep.fb; snes.step = keep.step; snes.on_write = keep.on_write; snes.user = keep.user;
+    snes.cpu.on_insn = keep.cpu.on_insn;
+    memcpy(snes.sram, sram_keep, sizeof sram_keep);
+    rewind_reset();                                   /* the history belongs to the run that was just thrown away */
+    turbo_reset();
+    snap_valid = 0;
+}
+
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
     int list_pads = 0, test_input = 0;
@@ -392,6 +406,12 @@ int main(int argc, char **argv) {
             int mc = menu_update(input_poll(), esc_pressed);
             if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */
             if (mc & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }   /* a new width needs the frame drawn again */
+            if (mc & MENU_RESET_GAME) {
+                game_reset(); menu_close(); toast("GAME RESET");
+                if (adev) SDL_ClearQueuedAudio(adev);
+                audio_reset_filter(); audio_started = 0;
+            }
+            if (mc & MENU_QUIT) running = 0;                 /* the save file is written on the way out, below */
         } else if (!idle && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
             turbo_reset();
             rewinding = rewind_back(2);                 /* hold to run backwards, 2x real time */
@@ -471,6 +491,16 @@ int main(int argc, char **argv) {
                     menu_update(0, 0);
                     if (ch & MENU_COLORS_CHANGED) redraw_last_frame();
                     if (ch & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }
+                    if (ch & MENU_RESET_GAME) {                  /* test aid: reset, then let the game boot for a while */
+                        uint32_t crc0 = 0, crc1 = 0;
+                        for (unsigned j = 0; j < sizeof snes.sram; j++) crc0 = crc0 * 31 + snes.sram[j];
+                        game_reset();
+                        for (unsigned j = 0; j < sizeof snes.sram; j++) crc1 = crc1 * 31 + snes.sram[j];
+                        printf("reset: sram %s, frame counter %llu, stamina byte %02x\n", crc0 == crc1 ? "kept" : "CHANGED", (unsigned long long)snes.frame, snes.wram[0x89F]);
+                        for (int fr = 0; fr < 400; fr++) { snes_run_frame(&snes); snes.audio_n = 0; }
+                        printf("after 400 frames: bgmode %02x, frame counter %llu\n", snes.ppu.bgmode, (unsigned long long)snes.frame);
+                    }
+                    if (ch & MENU_QUIT) printf("quit requested\n");
                 }
         }
         menu_draw(ovl, W, H);
