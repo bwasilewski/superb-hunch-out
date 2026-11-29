@@ -420,11 +420,15 @@ int main(int argc, char **argv) {
         present_picture();
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
-        int show_toast = !menu_active() && !rewinding && SDL_GetTicks() < toast_until;
-        if (menu_active() || rewinding || show_toast) {
+        int show_ff = fast && !idle && !menu_active() && !rewinding;          /* fast-forward is running: say so, with its speed */
+        int show_toast = !menu_active() && !rewinding && !show_ff && SDL_GetTicks() < toast_until;
+        if (menu_active() || rewinding || show_ff || show_toast) {
             if (menu_active()) menu_draw(ovl, W, H);
             else if (rewinding) {
                 char b[32]; snprintf(b, sizeof b, "<< REWIND %d.%d", rewind_frames_available() / 60, rewind_frames_available() % 60 * 10 / 60);
+                menu_draw_banner(ovl, W, H, b);
+            } else if (show_ff) {
+                char b[16]; snprintf(b, sizeof b, ">> %dX", settings.fast_forward);
                 menu_draw_banner(ovl, W, H, b);
             } else menu_draw_banner(ovl, W, H, toast_text);
             SDL_UpdateTexture(otex, NULL, ovl, W * 4);
