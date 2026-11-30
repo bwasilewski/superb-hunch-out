@@ -4,6 +4,10 @@
  * usage: runner ROM OUTFILE [--frames N] [--fuzz SEED] [--explore ITERS SEED]
  *               [--verbose]
  *   --fuzz     random button mashing for N frames
+ *   --lockstep print, for every frame, hashes of the full machine state, the CPU and PPU registers, the audio and the
+ *              rendered picture, and a coverage summary at the end (use it to diff the interpreter against the recompiled build)
+ *   --input    scripted pad: "FRAME:MASK:HOLD,..." (hex mask), or "@FILE" to read it from a file (# comments allowed)
+ *   --fuzz-fight FRAME SEED   from FRAME on, mash punches/dodges/directions (never Start/Select); pair with --input for the menus
  *   --explore  coverage-guided: snapshot states that reach new code and keep
  *              branching from them with random input
  */
@@ -136,6 +140,15 @@ static void wav_write(const char *path) {
 static uint32_t rng = 1;
 static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 
+/* Pad for fight fuzzing: punches, dodges and directions only, never Start or Select (those pause the game / leave the bout). */
+static uint16_t random_fight_pad(void) {
+    static const uint16_t btn[] = { 0x8000, 0x4000, 0x0080, 0x0040, 0x0020, 0x0010, 0x0800, 0x0400, 0x0200, 0x0100 };
+    uint16_t pad = 0;
+    if (rnd() % 5) pad |= btn[rnd() % 10];
+    if (rnd() % 4 == 0) pad |= btn[rnd() % 10];
+    return pad;
+}
+
 static uint16_t random_pad(void) {
     static const uint16_t btn[] = { 0x8000, 0x4000, 0x2000, 0x1000, 0x0800, 0x0400,
                                     0x0200, 0x0100, 0x0080, 0x0040, 0x0020, 0x0010 };
@@ -184,16 +197,48 @@ static void dump(const char *path) {
     fclose(o);
 }
 
+/* "@FILE": read a pad script from a file. Whitespace and '#' comments are dropped, runs may be separated by newlines or commas. */
+static char *load_input_file(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) { perror(path); exit(1); }
+    char *out = malloc(1 << 22); size_t n = 0; int c, comment = 0;
+    while ((c = fgetc(f)) != EOF && n < (1 << 22) - 2) {
+        if (c == '#') comment = 1;
+        if (c == '\n') { comment = 0; if (n && out[n - 1] != ',') out[n++] = ','; continue; }
+        if (comment || c == ' ' || c == '\t' || c == '\r') continue;
+        out[n++] = (char)c;
+    }
+    fclose(f);
+    while (n && out[n - 1] == ',') n--;
+    out[n] = 0;
+    return out;
+}
+
+/* A hash of everything that is not in the big memories: CPU registers, cycle count, the PPU registers that shape the picture. */
+static uint64_t regs_hash(const Snes *s) {
+    uint64_t h = 1469598103934665603ull;
+    const Cpu *c = &s->cpu;
+    uint64_t v[] = { c->a, c->x, c->y, c->s, c->d, c->db, c->pb, c->pc, c->p, c->e, c->cycles, (uint64_t)s->scanline, s->nmitimen,
+                     (uint64_t)s->apu_state, s->ppu.inidisp, s->ppu.obsel, s->ppu.bgmode, s->ppu.tm, s->ppu.ts, s->ppu.bgsc[0], s->ppu.bgsc[1],
+                     s->ppu.bgsc[2], s->ppu.bgsc[3], s->ppu.bgnba[0], s->ppu.bgnba[1], (uint64_t)s->ppu.hofs[0], (uint64_t)s->ppu.hofs[1],
+                     (uint64_t)s->ppu.hofs[2], (uint64_t)s->ppu.hofs[3], (uint64_t)s->ppu.vofs[0], (uint64_t)s->ppu.vofs[1], (uint64_t)s->ppu.vofs[2],
+                     (uint64_t)s->ppu.vofs[3] };
+    for (unsigned i = 0; i < sizeof v / sizeof *v; i++) h = fnv(h, &v[i], sizeof v[i]);
+    return h;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s ROM OUT [--frames N] [--fuzz SEED] [--explore ITERS SEED] [--verbose]\n", argv[0]); return 1; }
-    bool use_recomp = false; const char *wav_path = NULL; uint32_t watch_addr = 0xFFFFFFFF; long itrace = -1; long regs_from = -1, regs_to = -1; long hash_every = 0, dump_frame = -1; const char *dump_path = NULL; long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false;
+    bool use_recomp = false; const char *wav_path = NULL; uint32_t watch_addr = 0xFFFFFFFF; long itrace = -1; long regs_from = -1, regs_to = -1; long hash_every = 0, dump_frame = -1; const char *dump_path = NULL; long frames = 600, iters = 0, shot_frame = -1; const char *shot_path = NULL, *input_spec = NULL; bool fuzz = false, verbose = false, lockstep = false; long fuzz_from = -1;
     long savest_frame = -1; const char *savest_path = NULL;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) { fuzz = true; rng = atoi(argv[++i]) | 1; }
         else if (!strcmp(argv[i], "--explore") && i + 2 < argc) { iters = atol(argv[++i]); rng = atoi(argv[++i]) | 1; }
         else if (!strcmp(argv[i], "--shot") && i + 2 < argc) { shot_frame = atol(argv[++i]); shot_path = argv[++i]; }
-        else if (!strcmp(argv[i], "--input") && i + 1 < argc) input_spec = argv[++i];
+        else if (!strcmp(argv[i], "--input") && i + 1 < argc) { input_spec = argv[++i]; if (input_spec[0] == '@') input_spec = load_input_file(input_spec + 1); }
+        else if (!strcmp(argv[i], "--lockstep")) lockstep = true;
+        else if (!strcmp(argv[i], "--fuzz-fight") && i + 2 < argc) { fuzz_from = atol(argv[++i]); rng = (unsigned)atoi(argv[++i]) * 2 + 1; }   /* FRAME SEED: from FRAME on, mash punches and dodges (no Start/Select) */
         else if (!strcmp(argv[i], "--dump") && i + 2 < argc) { dump_frame = atol(argv[++i]); dump_path = argv[++i]; }
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watch_addr = strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--regs") && i + 2 < argc) { regs_from = atol(argv[++i]); regs_to = atol(argv[++i]); }
@@ -227,7 +272,9 @@ int main(int argc, char **argv) {
     if (use_recomp) { fprintf(stderr, "built without recompiler support\n"); return 1; }
 #endif
     static uint32_t fbuf[(256 + 2 * PPU_MAX_EXTRA) * 224];
-    if (shot_path) snes.fb = fbuf;
+    if (shot_path || lockstep) snes.fb = fbuf;
+    /* coverage of the run, reported with --lockstep so a pass can be judged by what it actually exercised */
+    long cv_fight = 0, cv_opp_hurt = 0, cv_player_hurt = 0; int cv_mode_seen = 0; int cv_kd_p = 0, cv_kd_o = 0;
 
     if (iters) {
         enum { MAXC = 400 };
@@ -283,6 +330,7 @@ int main(int argc, char **argv) {
                 snes.joy[0] = m;
             }
             if (fuzz) { static uint16_t pad; static long hold; if (hold-- <= 0) { pad = random_pad(); hold = 1 + rnd() % 20; } snes.joy[0] |= pad; }
+            if (fuzz_from >= 0 && fr >= fuzz_from) { static uint16_t fpad; static long fhold; if (fhold-- <= 0) { fpad = random_fight_pad(); fhold = 1 + rnd() % 12; } snes.joy[0] = fpad; }
             if (fr == itrace) { snes.cpu.on_insn = on_insn_print;
 #ifdef USE_RECOMP
                 recomp_trace = use_recomp;
@@ -300,7 +348,21 @@ int main(int argc, char **argv) {
             if (fr >= regs_from && fr <= regs_to)
                 printf("f%ld pc=%02X:%04X a=%04X x=%04X y=%04X s=%04X d=%04X db=%02X p=%02X e=%d cyc=%llu\n", fr, snes.cpu.pb, snes.cpu.pc,
                        snes.cpu.a, snes.cpu.x, snes.cpu.y, snes.cpu.s, snes.cpu.d, snes.cpu.db, snes.cpu.p, snes.cpu.e, (unsigned long long)snes.cpu.cycles);
-            if (hash_every && fr % hash_every == 0) printf("%ld %016llx %016llx\n", fr, (unsigned long long)state_hash(&snes), (unsigned long long)audio_hash);
+            if (lockstep) {
+                uint64_t pic = 1469598103934665603ull;
+                pic = fnv(pic, fbuf, (size_t)ppu_line_width() * 224 * 4);
+                printf("%ld %016llx %016llx %016llx %016llx\n", fr, (unsigned long long)state_hash(&snes), (unsigned long long)audio_hash,
+                       (unsigned long long)regs_hash(&snes), (unsigned long long)pic);
+                const uint8_t *w = snes.wram;
+                if (snes.ppu.bgmode == 0x29 && w[0x89F] && w[0xB14]) {            /* in a bout (see docs/ram_map.md) */
+                    cv_fight++;
+                    if (w[0x99F] < 0x50) cv_opp_hurt++;
+                    if (w[0x89F] < 0x50) cv_player_hurt++;
+                }
+                if (w[0x89D] > cv_kd_p) cv_kd_p = w[0x89D];
+                if (w[0x99D] > cv_kd_o) cv_kd_o = w[0x99D];
+                cv_mode_seen |= (snes.ppu.bgmode & 0x20) ? 2 : 1;          /* bit 0: a menu mode (0x09) was shown, bit 1: a bout mode (0x29) */
+            } else if (hash_every && fr % hash_every == 0) printf("%ld %016llx %016llx\n", fr, (unsigned long long)state_hash(&snes), (unsigned long long)audio_hash);
             if (dump_path && fr == dump_frame) { FILE *d = fopen(dump_path, "wb"); fwrite(snes.wram, 1, sizeof snes.wram, d); fwrite(snes.ppu.vram, 1, 0x10000, d); fclose(d); }
             if (savest_path && fr == savest_frame) {
                 FILE *sf = fopen(savest_path, "wb"); uint32_t sz = sizeof snes;
@@ -324,6 +386,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "frames=%llu pc=%02X:%04X stopped=%d unique_insns=%zu apu_state=%d\n",
                 (unsigned long long)snes.frame, snes.cpu.pb, snes.cpu.pc, snes.cpu.stopped, nrec,
                 snes.apu_state);
+        if (lockstep)
+            fprintf(stderr, "coverage: fight_frames=%ld opponent_hurt_frames=%ld player_hurt_frames=%ld max_knockdowns(player,opponent)=%d,%d bgmodes_seen=0x%02x wins=%d losses=%d\n",
+                    cv_fight, cv_opp_hurt, cv_player_hurt, cv_kd_p, cv_kd_o, cv_mode_seen, snes.wram[0x609], snes.wram[0x60A]);
     }
     {
         Ppu *p = &snes.ppu;

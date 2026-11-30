@@ -187,6 +187,32 @@ static int state_load(const char *path) {
     return 1;
 }
 
+/* Input recording (--record FILE): the pad the game saw on every emulated frame, as runs "FRAME:MASK:HOLD" (hex mask), one
+   per line. The headless runner replays it with --input @FILE, so a real play session can be checked frame by frame
+   against the interpreter (tools/lockstep.sh). Contains only button presses: no game data. A reset starts a fresh file. */
+static FILE *rec_f; static const char *rec_path; static long rec_frame, rec_start; static uint16_t rec_cur;
+static void rec_flush_run(void) { if (rec_f && rec_cur) fprintf(rec_f, "%ld:%04x:%ld\n", rec_start, rec_cur, rec_frame - rec_start); }
+static void rec_begin(void) {
+    if (!rec_path) return;
+    if (rec_f) fclose(rec_f);
+    rec_f = fopen(rec_path, "w"); rec_frame = rec_start = 0; rec_cur = 0;
+    if (rec_f) fprintf(rec_f, "# Super Punch-Out!! input recording, from power-on. Replay: runner ROM OUT --input @THISFILE --frames N\n");
+    else fprintf(stderr, "record: cannot write %s\n", rec_path);
+}
+static void rec_note(uint16_t pad) {
+    if (!rec_f) return;
+    if (pad != rec_cur) { rec_flush_run(); rec_cur = pad; rec_start = rec_frame; }
+    rec_frame++;
+}
+static void rec_end(void) {
+    if (!rec_f) return;
+    rec_flush_run();
+    fprintf(rec_f, "# total frames: %ld\n", rec_frame);
+    fclose(rec_f); rec_f = NULL;
+    printf("recorded %ld frames to %s\n", rec_frame, rec_path);
+}
+static void rec_mark(const char *what) { if (rec_f) fprintf(rec_f, "# %s at frame %ld (the recording is still a valid input script, but no longer one continuous run)\n", what, rec_frame); }
+
 /* Power-cycle the emulated console: everything starts over, but the battery save (SRAM) survives, as on hardware. */
 static void game_reset(void) {
     static uint8_t sram_keep[sizeof snes.sram];
@@ -199,6 +225,7 @@ static void game_reset(void) {
     rewind_reset();                                   /* the history belongs to the run that was just thrown away */
     turbo_reset();
     snap_valid = 0;
+    rec_begin();                                      /* a recording restarts with the console */
 }
 
 int main(int argc, char **argv) {
@@ -209,7 +236,7 @@ int main(int argc, char **argv) {
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
     int vsync = 0, interp = 0, nosound = 0; long frames = -1;
     int cli_wide = -1, cli_filter = -1, cli_integer = -1, cli_rewind = -1, rewind_shot_steps = 0;     /* command-line overrides of the saved video settings */
-    const char *video_cfg = NULL, *audio_cfgfile = NULL, *cheats_cfgfile = NULL, *turbo_cfgfile = NULL, *filter_shot = NULL, *rewind_shot = NULL;
+    const char *video_cfg = NULL, *audio_cfgfile = NULL, *cheats_cfgfile = NULL, *turbo_cfgfile = NULL, *record_arg = NULL, *filter_shot = NULL, *rewind_shot = NULL;
     scale = 3; par = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -232,6 +259,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--audio-config") && i + 1 < argc) audio_cfgfile = argv[++i];
         else if (!strcmp(argv[i], "--cheats-config") && i + 1 < argc) cheats_cfgfile = argv[++i];
         else if (!strcmp(argv[i], "--turbo-config") && i + 1 < argc) turbo_cfgfile = argv[++i];
+        else if (!strcmp(argv[i], "--record") && i + 1 < argc) record_arg = argv[++i];
         else if (!strcmp(argv[i], "--filter-shot") && i + 1 < argc) filter_shot = argv[++i];   /* headless: also save the filtered picture */
         else if (!strcmp(argv[i], "--widescreen")) {
             cli_wide = 1; wide_a = 16; wide_b = 9;
@@ -291,7 +319,7 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--record FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -300,6 +328,8 @@ int main(int argc, char **argv) {
     audio_init(audio_cfgfile);
     hooks_init(cheats_cfgfile);
     turbo_init(turbo_cfgfile);
+    rec_path = record_arg; rec_begin();
+    if (load_st && rec_f) rec_mark("started from a loaded state");
     if (cli_wide >= 0) settings.widescreen = cli_wide;
     if (cli_filter >= 0) settings.filter = cli_filter;
     if (cli_integer >= 0) settings.integer_scale = cli_integer;
@@ -347,7 +377,7 @@ int main(int argc, char **argv) {
     int audio_started = 0;
     const Uint32 frame_bytes = 534 * 4;
     long frame = 0;
-    int menu_prev = 0;
+    int menu_prev = 0, rewind_was = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
     while (running && (frames < 0 || frame < frames)) {
@@ -385,7 +415,7 @@ int main(int argc, char **argv) {
                     break;
                 case SDLK_m: muted = !muted; toast(muted ? "MUTED" : "SOUND ON"); break;
                 case SDLK_F5: state_save(st); toast("SAVED SLOT %d", slot); break;
-                case SDLK_F9: if (state_load(st)) { turbo_reset(); toast("LOADED SLOT %d", slot); } else toast("SLOT %d EMPTY", slot); break;
+                case SDLK_F9: if (state_load(st)) { turbo_reset(); rec_mark("state loaded"); toast("LOADED SLOT %d", slot); } else toast("SLOT %d EMPTY", slot); break;
                 case SDLK_F11:
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -414,6 +444,7 @@ int main(int argc, char **argv) {
             if (mc & MENU_QUIT) running = 0;                 /* the save file is written on the way out, below */
         } else if (!idle && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
             turbo_reset();
+            if (rec_f && !rewind_was) rec_mark("rewind");
             rewinding = rewind_back(2);                 /* hold to run backwards, 2x real time */
             if (adev) SDL_ClearQueuedAudio(adev);
             fps_frames++;
@@ -424,6 +455,7 @@ int main(int argc, char **argv) {
             int runs = fast ? settings.fast_forward : 1;
             while (runs--) {
                 snes.joy[0] = turbo_frame(live);                /* turbo / macro, once per emulated frame */
+                rec_note(snes.joy[0]);
                 snapshot();
                 rewind_record(&snap);
                 snes_run_frame(&snes); hooks_frame(snes.wram, snes.ppu.bgmode); frame++; fps_frames++;
@@ -437,6 +469,7 @@ int main(int argc, char **argv) {
                 snes.audio_n = 0;
             }
         }
+        rewind_was = rewinding;
         present_picture();
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
@@ -527,6 +560,7 @@ int main(int argc, char **argv) {
         printf("%ld frames in %.2fs = %.1f fps (recomp blocks=%llu, interp steps=%llu)\n", frame, secs, frame / secs,
                recomp_blocks_run, recomp_interp_steps);
     }
+    rec_end();
     if (frames < 0) sram_save(srm);                     /* only real play writes the save file; headless test runs (--frames) must not clobber it */
     if (adev) SDL_CloseAudioDevice(adev);
     input_shutdown();
