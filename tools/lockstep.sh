@@ -40,9 +40,12 @@ trap 'rm -rf "$TMP"' EXIT
 FAILS=0; RUNS=0
 
 # the menu navigation up to a bout, then Start / A presses until the bout is under way (the same script the other tests use)
-PREFIX=$(cat build/prefix.txt 2>/dev/null)
-[ -n "$PREFIX" ] || { echo "missing build/prefix.txt (scripted path to the mode select)" >&2; exit 2; }
-MENU="$PREFIX$(python3 -I -c "print(''.join(',%d:%x:4' % (f, 0x1000 if (f // 45) % 3 else 0x0080) for f in range(1000, 2150, 45)))")"
+# (Start presses every 40 frames from 300 to 700 reach the title and mode select, then A at 850 and Start at 900 pick the
+# first mode; after that Start / A alternate every 45 frames until the bout is under way.)
+MENU=$(python3 -I -c "
+runs = ['%d:1000:3' % f for f in range(300, 701, 40)] + ['850:0080:4', '900:1000:4']
+runs += ['%d:%x:4' % (f, 0x1000 if (f // 45) % 3 else 0x0080) for f in range(1000, 2150, 45)]
+print(','.join(runs))")
 
 # check NAME FRAMES  [runner options...]   (the input options follow)
 check() {

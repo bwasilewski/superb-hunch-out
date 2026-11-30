@@ -3,8 +3,9 @@
 Addresses are offsets into the 128 KiB work RAM (`snes.wram[]`), i.e. `$7E:xxxx` for xxxx below `$10000`.
 The starting list came from the community disassembly by Yoshifanatic1
 (<https://github.com/Yoshifanatic1/Super-Punch-Out-Disassembly>, `SPO/RAM_Map_SPO.asm`). Each entry below was
-re-checked in this emulator with the scripted run `build/prefix.txt` plus Start/A presses (a bout starts around frame
-1200 and the first opponent attacks from about frame 2000). "Verified" says how.
+re-checked in this emulator with a scripted run: Start presses every 40 frames from frame 300 to 700, then A at 850 and
+Start at 900 to reach the first mode, then Start / A presses until a bout starts (around frame 1200; the first
+opponent attacks from about frame 2000). `tools/lockstep.sh` builds the same script. "Verified" says how.
 
 | Address | Meaning | Status |
 |---|---|---|
@@ -36,6 +37,7 @@ hack's notes (<https://github.com/gallaux/super-punch-out-special-edition>); tha
 
 ## How to check an address yourself
 
-- `build/emu/runner ROM out --input build/prefix.txt --frames N --watch 089F` prints each write to that address with
-  the frame and PC.
+- `build/emu/runner ROM out --input "300:1000:3,340:1000:3,380:1000:3,420:1000:3,460:1000:3,500:1000:3,540:1000:3,580:1000:3,620:1000:3,660:1000:3,700:1000:3,850:0080:4,900:1000:4" --frames N --watch 089F`
+  prints each write to that address with the frame and PC. (`--input` takes the script text, or `@FILE` to read it from a
+  file; the format is `FRAME:HEXMASK:HOLD`, comma separated.)
 - `port/tests/hooks_test.c` shows the pattern: run frames, read `snes.wram[...]`, optionally write after each frame.
