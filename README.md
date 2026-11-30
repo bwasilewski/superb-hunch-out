@@ -13,8 +13,9 @@ It is not an emulator you load other games into. A static recompiler turns this 
 small hardware core (CPU, SPC700, S-DSP, PPU) runs everything the recompiled code doesn't cover. Timing is identical
 between the recompiled and interpreted paths.
 
-> **This repository does not contain the game.** You must supply your own legally obtained ROM. No ROM, graphics,
-> audio or save data is distributed here, and the build refuses to produce anything without your file.
+> **This repository does not contain the game.** You must supply your own legally obtained ROM. No ROM, game code,
+> audio or save data is distributed here, and the build refuses to produce anything without your file. The only game
+> imagery in the repository is the handful of [screenshots](#screenshots) illustrating the port.
 >
 > **This is a personal, educational project.** It exists to study how the game works and to explore static
 > recompilation. It is not intended for piracy and is not a way to get the game. See [Legal](#legal).
@@ -27,6 +28,7 @@ between the recompiled and interpreted paths.
 ## Contents
 
 - [Quick start](#quick-start)
+- [Screenshots](#screenshots)
 - [Platforms](#platforms)
 - [Features](#features)
 - [Controls](#controls)
@@ -64,6 +66,37 @@ build/port/spo baserom/spo_usa.sfc     # play
 Press **F1** (or the gamepad **Home** button) in game for the options menu. Everything in it is saved automatically.
 
 The recompiled C (`port/gen/`) is generated from your ROM on your machine and is never committed.
+
+---
+
+## Screenshots
+
+| Original 4:3 | Widescreen (16:9) |
+|:---:|:---:|
+| ![The original 4:3 picture](docs/screenshots/original-4x3.png) | ![The same moment in widescreen](docs/screenshots/widescreen.png) |
+| The original picture. | The same moment: the PPU draws more of the ring instead of stretching. |
+
+| CRT filter | Knockdown count |
+|:---:|:---:|
+| ![The CRT filter](docs/screenshots/crt-filter.png) | ![The knockdown-count effects](docs/screenshots/knockdown-count.png) |
+| One of five picture filters, with integer scaling available. | The count's translucency and italic skew are reproduced. |
+
+| Default colours | Custom gloves and shorts |
+|:---:|:---:|
+| ![Default gloves and shorts](docs/screenshots/colors-default.png) | ![Custom gloves and shorts](docs/screenshots/colors-custom.png) |
+| The game's own colours. | Any colour for the gloves and the shorts, set in the menu. |
+
+| Options menu (F1 / Home) | Cheats, turbo and macro |
+|:---:|:---:|
+| ![The options menu](docs/screenshots/menu-main.png) | ![The cheats, turbo and macro rows](docs/screenshots/menu-cheats-turbo.png) |
+| Colours, picture, rewind, fast-forward and audio. | Further down the same menu. |
+
+![Fast-forward banner](docs/screenshots/fast-forward.png)
+
+*The banner in the corner shows the fast-forward speed while the button is held.*
+
+These screenshots show the game running, so they contain its artwork. They are here only to illustrate this port, and
+will be removed on request. See [Legal](#legal).
 
 ---
 
@@ -453,8 +486,10 @@ Planned:
 *Super Punch-Out!!* is a trademark and copyrighted work of Nintendo. This project is an independent, unofficial
 fan project and is not affiliated with or endorsed by Nintendo.
 
-This project is for **educational and personal use only**. This repository contains **only original code and
-tooling**: no ROM, no graphics, no audio, no save data and no save states. The disassembly (`src/bank_*.s`) and the
+This project is for **educational and personal use only**. This repository contains **original code and tooling**, plus
+a few screenshots in `docs/screenshots/` that show the game running (so they contain its artwork, and are included only
+to illustrate the port; they will be removed on request). It contains no ROM, no game code, no audio, no save data and
+no save states. The disassembly (`src/bank_*.s`) and the
 recompiled C (`port/gen/`) are derived from the game, so they are **generated on your own machine from your own ROM**
 and are git-ignored; they are never part of this repository. You must provide your own legally obtained copy of the
 game for anything here to run.

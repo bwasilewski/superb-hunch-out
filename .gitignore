@@ -15,3 +15,6 @@ src/bank_*.s
 # save data and save states (the latter hold raw ROM-derived memory)
 *.srm
 *.state
+
+# your own screenshots (F12): they contain the game's artwork, so they are never committed by accident
+/screenshots/
