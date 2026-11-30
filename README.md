@@ -1,7 +1,12 @@
-# Super Punch-Out!! (SNES) native port
+# Superb Hunch Out
 
-A native C reimplementation of the SNES game *Super Punch-Out!!* (USA), built from **your own copy of the ROM**,
-with modern options on top: widescreen, rebindable controls, picture filters, rewind, colour customisation, cheats,
+**An unofficial native port of the SNES boxing game *Super Punch-Out!!* (USA), built by statically recompiling the
+game's code to C.** Bring your own ROM.
+
+*Superb Hunch Out* is a fan project and a joke of a name. It is not the game, and it is not affiliated with or endorsed
+by Nintendo.
+
+It is built from **your own copy of the ROM**, with modern options on top: widescreen, rebindable controls, picture filters, rewind, colour customisation, cheats,
 turbo and more.
 
 It is not an emulator you load other games into. A static recompiler turns this one game's 65816 code into C, and a
@@ -14,13 +19,15 @@ between the recompiled and interpreted paths.
 > **This is a personal, educational project.** It exists to study how the game works and to explore static
 > recompilation. It is not intended for piracy and is not a way to get the game. See [Legal](#legal).
 
-**Status:** works on Linux and is tested by the author there. Windows and Android are planned, not built yet.
+**Status:** works on Linux, and is tested by the author there. There are **no Windows, macOS or Android builds yet**
+(see [Platforms](#platforms)).
 
 ---
 
 ## Contents
 
 - [Quick start](#quick-start)
+- [Platforms](#platforms)
 - [Features](#features)
 - [Controls](#controls)
 - [The options menu](#the-options-menu)
@@ -57,6 +64,20 @@ build/port/spo baserom/spo_usa.sfc     # play
 Press **F1** (or the gamepad **Home** button) in game for the options menu. Everything in it is saved automatically.
 
 The recompiled C (`port/gen/`) is generated from your ROM on your machine and is never committed.
+
+---
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| **Linux** | Works. Built and tested by the author. |
+| **Windows** | Not built. Planned: a CMake and MinGW-w64 build. The front end still uses a few POSIX-only calls (config and screenshot paths, `mkdir`, `strcasecmp`, `strtok_r`) that need replacing first. |
+| **Android** | Not built. Planned: an SDL2 activity, touch controls and a ROM file picker. |
+| **macOS** | Not planned yet. The code uses SDL2 and plain C, so a port should be possible, but nobody has tried it. |
+
+None of these has been attempted yet, so don't expect a download. Pull requests are welcome once the Linux version is
+public.
 
 ---
 
@@ -262,7 +283,7 @@ Then `tools/regen_port.sh` generates `port/gen/` from the ROM and builds `build/
 **Generated, never committed:** `port/gen/` (recompiled C), `src/bank_*.s` (disassembly), `build/`, `baserom/*.sfc`,
 `*.srm`, `*.state`.
 
-Windows and Android builds are planned (see [Roadmap](#roadmap)).
+Other platforms: see [Platforms](#platforms).
 
 ---
 
