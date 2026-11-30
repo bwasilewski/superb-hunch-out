@@ -76,10 +76,10 @@ The recompiled C (`port/gen/`) is generated from your ROM on your machine and is
 | ![The original 4:3 picture](docs/screenshots/original-4x3.png) | ![The same moment in widescreen](docs/screenshots/widescreen.png) |
 | The original picture. | The same moment: the PPU draws more of the ring instead of stretching. |
 
-| CRT filter | Knockdown count |
+| CRT filter | Scanlines filter |
 |:---:|:---:|
-| ![The CRT filter](docs/screenshots/crt-filter.png) | ![The knockdown-count effects](docs/screenshots/knockdown-count.png) |
-| One of five picture filters, with integer scaling available. | The count's translucency and italic skew are reproduced. |
+| ![The CRT filter](docs/screenshots/crt-filter.png) | ![The scanlines filter](docs/screenshots/scanlines-filter.png) |
+| Two of the five picture filters. | Integer scaling is available too. |
 
 | Default colours | Custom gloves and shorts |
 |:---:|:---:|
@@ -123,7 +123,6 @@ public.
   backdrop art.
 - **Picture filters:** nearest, smooth, sharp, scanlines, CRT. **Integer scaling** with black borders. (F3 cycles
   filters.)
-- **Knockdown-count effects** (the translucency and italic skew on the count) are reproduced.
 - **Gloves and shorts colours.** Pick a preset or build a custom RGB colour with a live preview. Recolouring happens at
   render time, only in fights. (F6 / F7 cycle, Shift goes backwards.)
 - **Screenshots** (F12) as PNG, and on-screen messages for every hotkey.
