@@ -5,7 +5,7 @@
  * pitch modulation, echo + FIR. Advances one of 32 pipeline ticks per call
  * (one SPC700 cycle); one stereo sample leaves every 32 ticks (32 kHz).
  * The algorithm and its documented hardware quirks follow ares' S-DSP
- * (ISC licence; see docs/THIRD_PARTY.md). */
+ * (ISC licence; see THIRD_PARTY_NOTICES.md). */
 
 typedef struct {
     int16_t buffer[12];

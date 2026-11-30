@@ -28,6 +28,7 @@ between the recompiled and interpreted paths.
 - [Command line](#command-line)
 - [Building and requirements](#building-and-requirements)
 - [How it works](#how-it-works)
+- [Verification](#verification)
 - [Testing](#testing)
 - [Project layout](#project-layout)
 - [Roadmap](#roadmap)
@@ -228,6 +229,7 @@ build/port/spo ROM [options]
 | `--gloves COLOR`, `--shorts COLOR`, `--list-colors` | Player colours |
 | `--state FILE` | Load a state file at start |
 | `--mute` | No sound |
+| `--record FILE` | Write the pad the game saw on every frame to FILE (button presses only, no game data), so a real play session can be replayed and verified (see [Verification](#verification)) |
 | `--list-pads` | Print the detected controllers and exit |
 | `--test-input` | Print SNES buttons as you press them (Esc quits); handy for checking bindings |
 | `--dump-input-config` | Print the default bindings and exit |
@@ -300,6 +302,64 @@ Design rules that matter if you work on the code:
 
 ---
 
+## Verification
+
+The claim is narrow and measured: **the recompiled build behaves identically to the interpreter, frame for frame, on
+everything checked so far.** It is *not* a claim of hardware accuracy.
+
+**What is compared.** `tools/lockstep.sh` runs the same input through the interpreter (`build/emu/runner`) and the
+recompiled build (`build/port/runner_recomp --recomp`), and on **every frame** compares hashes of:
+
+- the full machine state: work RAM, save RAM, video RAM, sprite memory, palettes, sound RAM and the DSP registers
+- every audio sample produced so far
+- the CPU registers, cycle count, scanline and the PPU registers that shape the picture
+- the rendered picture itself
+
+**What was checked** (the default suite, all five runs passing, 51,000 frames each side):
+
+| Run | Frames | What it exercised |
+|---|---|---|
+| Scripted menu navigation into a bout | 3,000 | The menus, then 1,535 frames inside a bout (no punch connects in this one) |
+| Fight-fuzz, 4 seeds | 12,000 each | Random punches, dodges and movement inside bouts: both boxers hurt, up to 3 knockdowns, wins and losses |
+
+Each run prints what it covered, so a pass can be judged by what it exercised rather than only by the word "pass".
+Across the fight-fuzz runs the player was hurt in tens of thousands of frames and the opponent in a similar number,
+with knockdowns on both sides and bouts that ended in both a win and a loss.
+
+**The check can fail.** Two deliberate negative controls were run: changing only the glove colour on one side is
+caught as `picture differs` at the first fight frame, and giving one side different input is caught as
+`state differs` on frame 0.
+
+**Beneath that:**
+
+- the CPU core passes all 294,346 SingleStepTests 65816 vectors, and the SPC700 all 199,703 of theirs
+- every generated block is fuzzed against the interpreter (`make -C port fuzz`)
+
+**What this does not show:**
+
+- **Not hardware.** The reference is this project's own interpreter, validated against public test vectors. The
+  picture and sound hardware are not compared with captures from a real console.
+- **Limited scenes.** The scripted and fuzzed inputs only reach the first bout of a new game (the Minor Circuit).
+  Later opponents, the other circuits, and the results and ending screens are not yet covered. Recorded play sessions
+  (below) are how that gets extended.
+- **Coverage-driven recompilation.** Only code seen executing during exploration is recompiled (see
+  `analysis/coverage.txt`). Anything else runs on the interpreter, so a path no one has reached yet is covered by the
+  interpreter's conformance tests but not by this lockstep check.
+
+**Check your own play.** Record a session and add it to the check:
+
+```sh
+build/port/spo baserom/spo_usa.sfc --record my-session.inp     # play, then quit
+tools/lockstep.sh --replay my-session.inp
+```
+
+The recording holds only button presses. It starts from power-on, and a reset in the menu starts a fresh one. The
+more varied the play (other opponents and circuits, winning, losing, the results screens), the more the check covers,
+and a session that finds a difference is a bug report worth having. Useful options: `--quick` for a shorter suite,
+`--seeds "1 2 3"` and `--frames N` for the fuzz runs.
+
+---
+
 ## Testing
 
 | Command | What it checks |
@@ -312,6 +372,7 @@ Design rules that matter if you work on the code:
 | `make -C port test-audio` | Audio options, and each interpolation mode against the real emulator |
 | `make -C port test-hooks` | Cheats config and infinite stamina against the real emulator |
 | `make -C port test-turbo` | Turbo and macro logic |
+| `tools/lockstep.sh` | Per-frame comparison of the recompiled build against the interpreter (see [Verification](#verification)) |
 
 The ROM-dependent tests skip themselves if `baserom/spo_usa.sfc` is missing.
 
@@ -329,7 +390,9 @@ emu/            hardware core and its conformance tests, plus a headless runner
 port/           SDL2 front end, runtime, menu, settings, cheats, turbo, rewind, tests
 tools/          disassembler, recompiler, generators, regeneration scripts
 analysis/       coverage.txt: which instructions the game executes (drives the disassembler and recompiler)
-docs/           PIPELINE.md (build pipeline), ram_map.md (work-RAM addresses), THIRD_PARTY.md
+docs/           PIPELINE.md (build pipeline), ram_map.md (work-RAM addresses)
+LICENSE         MIT licence for this project's own code
+THIRD_PARTY_NOTICES.md   credits and the licence notices that must accompany them
 src/            converted bank sources (generated from your ROM)
 baserom/        put your ROM here (git-ignored); spo_usa.sha1 is the expected hash
 ```
@@ -354,11 +417,11 @@ Planned:
 
 ## Credits
 
-- **ares** (ISC licence): `emu/dsp.c` follows the algorithm and documented hardware quirks of ares' S-DSP. See
-  `docs/THIRD_PARTY.md` for the full notice.
+- **ares** (ISC licence): `emu/dsp.c` follows the algorithm and documented hardware quirks of ares' S-DSP. The full
+  notice is in `THIRD_PARTY_NOTICES.md`.
 - **SingleStepTests** (65816 and SPC700): conformance vectors, downloaded on demand and never committed.
 - **Yoshifanatic1's Super Punch-Out!! disassembly**: its RAM map was the starting point for `docs/ram_map.md`; every
-  address listed there was re-checked in this emulator.
+  address listed there was re-checked in this emulator. No code was copied. See `THIRD_PARTY_NOTICES.md`.
 - **cc65**: assembler and linker for the byte-identical check.
 - **SDL2**: window, input and audio.
 
@@ -378,4 +441,5 @@ game for anything here to run.
 Do not open issues or pull requests that attach ROMs, save states, disassembly output or other copyrighted material,
 and please don't share any of those files.
 
-No licence has been chosen for this project's own code yet.
+This project's own code is released under the [MIT licence](LICENSE). That licence does not cover the game or anything
+derived from it. Third-party credits and notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

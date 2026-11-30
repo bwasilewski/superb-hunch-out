@@ -1,5 +1,5 @@
 /* S-DSP implementation. Algorithm and hardware quirks follow ares' S-DSP
- * (ISC licence, see docs/THIRD_PARTY.md); this is an independent C rewrite. */
+ * (ISC licence, see THIRD_PARTY_NOTICES.md); this is an independent C rewrite. */
 #include "dsp.h"
 #include <math.h>
 #include <string.h>
