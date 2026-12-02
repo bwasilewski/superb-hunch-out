@@ -16,7 +16,6 @@ src/bank_*.s
 *.srm
 *.state
 
-# your own screenshots (F12): they contain the game's artwork, so they are never committed by accident
 /screenshots/
 
 # Android build: SDL2 is fetched by tools/build_android.sh; APKs and native libraries embed (or sit next to) ROM-derived code

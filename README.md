@@ -18,7 +18,6 @@ Pixel 9 Pro. Its touch controls are new and haven't had much play. Windows and m
 ## Contents
 
 - [Quick start](#quick-start)
-- [Screenshots](#screenshots)
 - [Platforms](#platforms)
 - [Features](#features)
 - [Controls](#controls)
@@ -52,35 +51,6 @@ build/port/spo baserom/spo_usa.sfc     # play
 ```
 
 Press **F1** (or the gamepad Home button) for the options menu. Everything in it is saved automatically.
-
-## Screenshots
-
-| Original 4:3 | Widescreen (16:9) |
-|:---:|:---:|
-| ![The original 4:3 picture](docs/screenshots/original-4x3.png) | ![The same moment in widescreen](docs/screenshots/widescreen.png) |
-| The original picture. | The same moment: the PPU draws more of the ring instead of stretching. |
-
-| CRT filter | Scanlines filter |
-|:---:|:---:|
-| ![The CRT filter](docs/screenshots/crt-filter.png) | ![The scanlines filter](docs/screenshots/scanlines-filter.png) |
-| Two of the five picture filters. | Integer scaling is available too. |
-
-| Default colours | Custom gloves and shorts |
-|:---:|:---:|
-| ![Default gloves and shorts](docs/screenshots/colors-default.png) | ![Custom gloves and shorts](docs/screenshots/colors-custom.png) |
-| The game's own colours. | Any colour for the gloves and the shorts, set in the menu. |
-
-| Options menu (F1 / Home) | Cheats, turbo and macro |
-|:---:|:---:|
-| ![The options menu](docs/screenshots/menu-main.png) | ![The cheats, turbo and macro rows](docs/screenshots/menu-cheats-turbo.png) |
-| Colours, picture, rewind, fast-forward and audio. | Further down the same menu. |
-
-![Fast-forward banner](docs/screenshots/fast-forward.png)
-
-*The banner in the corner shows the fast-forward speed while the button is held.*
-
-These screenshots show the game running, so they contain its artwork. They are here to illustrate the port and will be
-removed on request.
 
 ## Platforms
 
@@ -413,7 +383,7 @@ port/           SDL2 front end, runtime, menu, settings, cheats, turbo, rewind, 
 android/        Android app: Gradle project, ROM picker, CMake build (SDL2 is downloaded, not committed)
 tools/          disassembler, recompiler, generators, regeneration and Android build scripts
 analysis/       coverage.txt: which instructions the game executes (drives the disassembler and recompiler)
-docs/           PIPELINE.md (build pipeline), ram_map.md (work-RAM addresses), screenshots
+docs/           PIPELINE.md (build pipeline), ram_map.md (work-RAM addresses)
 baserom/        put your ROM here (git-ignored); spo_usa.sha1 holds the expected hash
 src/            converted bank sources (generated from your ROM)
 LICENSE, THIRD_PARTY_NOTICES.md
@@ -450,8 +420,7 @@ Planned:
 not affiliated with or endorsed by Nintendo, and it is for educational and personal use. It exists to study how the game
 works and to explore static recompilation. It isn't a way to get the game.
 
-The repository holds original code and tooling, plus a few screenshots in `docs/screenshots/` that show the game
-running and so contain its artwork. Those are there to illustrate the port and will be removed on request. It contains no
+The repository holds original code and tooling. It contains no
 ROM, game code, audio, save data or save states. The disassembly (`src/bank_*.s`) and the recompiled C (`port/gen/`) are
 derived from the game, so they're generated on your machine from your own ROM and git-ignored. An Android APK built
 without `--interp-only` contains that derived code too, which is why none is distributed.
