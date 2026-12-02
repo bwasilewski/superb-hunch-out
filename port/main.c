@@ -23,6 +23,7 @@
 #include "png.h"
 #include "touch.h"
 #include "fio.h"
+#include "sha1.h"
 #include <stdarg.h>
 #include <math.h>
 #include <time.h>
@@ -84,6 +85,9 @@ static void present_picture(void) {
     if (cur_k > 1 || settings.filter != FILTER_NEAREST) { filter_apply(settings.filter, fb, W, H, fbig); src = fbig; }
     SDL_UpdateTexture(tex, NULL, src, W * cur_k * 4);
 }
+
+/* The ROM the recompiled blocks (port/gen) were generated from: the USA release, without a copier header. */
+#define SPO_ROM_SHA1 "3604c855790f37db567e9b425252625045f86697"
 
 static uint8_t *load_file(const char *path, size_t *n) { return fio_read_all(path, n); }
 
@@ -255,7 +259,7 @@ static void game_reset(void) {
 
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
-    int list_pads = 0, test_input = 0;
+    int list_pads = 0, test_input = 0, force_rom = 0;
     const char *menu_shot = NULL, *menu_keys = "", *banner_shot = NULL, *banner_text = "";
     const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
     int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
@@ -268,6 +272,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--vsync")) vsync = 1;
         else if (!strcmp(argv[i], "--par")) par = 1;
         else if (!strcmp(argv[i], "--interp")) interp = 1;
+        else if (!strcmp(argv[i], "--force")) force_rom = 1;      /* run a ROM that is not the expected release */
         else if (!strcmp(argv[i], "--mute")) nosound = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bmp") && i + 1 < argc) bmp = argv[++i];
@@ -356,10 +361,27 @@ int main(int argc, char **argv) {
         input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
         return 0;
     }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--record FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--force] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--record FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
+    if (!rom_size) { fprintf(stderr, "%s is empty or too small to be a ROM\n", rom_path); return 1; }
+    {   /* The recompiled blocks only match the exact ROM they were generated from; anything else would run wrong code. */
+        char sum[41]; sha1_hex(rom, rom_size, sum);
+        if (strcmp(sum, SPO_ROM_SHA1)) {
+#ifdef SPO_NO_GEN
+            const int recompiled = 0;
+#else
+            const int recompiled = !interp;
+#endif
+            if (recompiled && !force_rom) {
+                fprintf(stderr, "%s is not the ROM this build was generated from (SHA-1 %s, expected %s: Super Punch-Out!! USA).\n"
+                                "Use --interp to run it on the interpreter anyway, or --force to try the recompiled code on it.\n", rom_path, sum, SPO_ROM_SHA1);
+                return 1;
+            }
+            fprintf(stderr, "warning: %s is not the expected ROM (SHA-1 %s); the game may not run correctly.\n", rom_path, sum);
+        }
+    }
 
     settings_init(video_cfg);
     audio_init(audio_cfgfile);

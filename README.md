@@ -212,6 +212,9 @@ so a crash or a kill can't leave a half-written one.
 > loads in the build that wrote it (same machine layout, so not between desktop and Android); it is checked before it is
 > accepted, and a damaged or foreign file is refused without touching the running game.
 
+The desktop build checks the ROM's SHA-1 at start-up. The recompiled code only matches the USA release, so any other ROM
+is refused unless you pass `--interp` (interpreter, with a warning) or `--force`.
+
 Examples:
 
 ```
@@ -240,6 +243,7 @@ build/port/spo ROM [options]
 | `--vsync` | Use the display's vertical sync |
 | `--par` | Stretch to the SNES pixel aspect ratio |
 | `--interp` | Interpreter only, no recompiled blocks. Slower, for comparison |
+| `--force` | Run a ROM whose SHA-1 isn't the expected USA release on the recompiled code anyway (normally refused, since the blocks only match that ROM; `--interp` accepts any ROM, with a warning) |
 | `--widescreen [W:H]`, `--no-widescreen` | Widescreen ratio, or the original 4:3 |
 | `--filter nearest\|smooth\|sharp\|scanlines\|crt` | Picture filter |
 | `--integer-scale`, `--no-integer-scale` | Whole-number scale factors only |

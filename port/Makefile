@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(OBJ)/touch.o $(OBJ)/fio.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(OBJ)/touch.o $(OBJ)/fio.o $(OBJ)/sha1.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -58,6 +58,9 @@ $(OBJ)/touch.o: touch.c touch.h font5x7.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/fio.o: fio.c fio.h
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/sha1.o: sha1.c sha1.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/png.o: png.c png.h

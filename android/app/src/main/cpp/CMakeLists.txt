@@ -22,7 +22,7 @@ set(CORE
 set(FRONT
     ${REPO}/port/main.c ${REPO}/port/input.c ${REPO}/port/colors.c ${REPO}/port/menu.c
     ${REPO}/port/settings.c ${REPO}/port/audio.c ${REPO}/port/hooks.c ${REPO}/port/turbo.c
-    ${REPO}/port/fio.c ${REPO}/port/filter.c ${REPO}/port/rewind.c ${REPO}/port/png.c ${REPO}/port/touch.c ${REPO}/port/runtime.c)
+    ${REPO}/port/fio.c ${REPO}/port/sha1.c ${REPO}/port/filter.c ${REPO}/port/rewind.c ${REPO}/port/png.c ${REPO}/port/touch.c ${REPO}/port/runtime.c)
 
 if(SPO_INTERP_ONLY)
     set(GEN "")
