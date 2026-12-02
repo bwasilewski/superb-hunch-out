@@ -22,6 +22,7 @@
 #include "rewind.h"
 #include "png.h"
 #include <stdarg.h>
+#include <math.h>
 #include <time.h>
 #include <sys/stat.h>
 
@@ -54,11 +55,21 @@ static void apply_video(void) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
-    SDL_RenderSetLogicalSize(ren, par ? W * 8 / 7 : W, H);
-    SDL_RenderSetIntegerScale(ren, settings.integer_scale ? SDL_TRUE : SDL_FALSE);
     if (W != last_w && !fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
     last_w = W;
     rewind_configure(settings.rewind);
+}
+/* Where the picture goes in the window: centred, as large as fits (whole-number steps with integer scaling), black
+   borders elsewhere. SDL's own "logical size" would do the same, but it also rewrites touch coordinates to be relative to
+   this rectangle and clamps them, which would squash every touch on the borders where the on-screen controls live. */
+static SDL_Rect dst;
+static void update_dst(void) {
+    int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
+    int lw = par ? W * 8 / 7 : W, lh = H;
+    double sc = fmin((double)ow / lw, (double)oh / lh);
+    if (settings.integer_scale && sc >= 1.0) sc = floor(sc);
+    int dw = (int)(lw * sc + 0.5), dh = (int)(lh * sc + 0.5);
+    dst = (SDL_Rect){ (ow - dw) / 2, (oh - dh) / 2, dw, dh };
 }
 static void present_picture(void) {
     const uint32_t *src = fb;
@@ -383,6 +394,7 @@ int main(int argc, char **argv) {
     while (running && (frames < 0 || frame < frames)) {
         SDL_Event e;
         int esc_pressed = 0;
+        update_dst();
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
@@ -472,7 +484,7 @@ int main(int argc, char **argv) {
         rewind_was = rewinding;
         present_picture();
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, NULL);
+        SDL_RenderCopy(ren, tex, NULL, &dst);
         int show_ff = fast && !idle && !menu_active() && !rewinding;          /* fast-forward is running: say so, with its speed */
         int show_toast = !menu_active() && !rewinding && !show_ff && SDL_GetTicks() < toast_until;
         if (menu_active() || rewinding || show_ff || show_toast) {
@@ -485,7 +497,7 @@ int main(int argc, char **argv) {
                 menu_draw_banner(ovl, W, H, b);
             } else menu_draw_banner(ovl, W, H, toast_text);
             SDL_UpdateTexture(otex, NULL, ovl, W * 4);
-            SDL_RenderCopy(ren, otex, NULL, NULL);
+            SDL_RenderCopy(ren, otex, NULL, &dst);
         }
         SDL_RenderPresent(ren);
 
