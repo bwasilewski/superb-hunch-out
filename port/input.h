@@ -55,6 +55,9 @@ void input_capture_begin(void);
 int input_capture_poll(int button, int add);
 void input_reset_bindings(void);   /* defaults for everything, saved */
 
+/* True while a game controller or joystick is attached and in use. */
+int input_pad_present(void);
+
 /* Call for SDL_JOYDEVICEADDED / SDL_JOYDEVICEREMOVED events. */
 void input_device_event(const SDL_Event *e);
 void input_shutdown(void);

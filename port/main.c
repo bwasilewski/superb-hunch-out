@@ -21,6 +21,7 @@
 #include "filter.h"
 #include "rewind.h"
 #include "png.h"
+#include "touch.h"
 #include <stdarg.h>
 #include <math.h>
 #include <time.h>
@@ -71,7 +72,10 @@ static void update_dst(void) {
     double sc = fmin((double)ow / lw, (double)oh / lh);
     if (settings.integer_scale && sc >= 1.0) sc = floor(sc);
     int dw = (int)(lw * sc + 0.5), dh = (int)(lh * sc + 0.5);
-    dst = (SDL_Rect){ (ow - dw) / 2, (oh - dh) / 2, dw, dh };
+    int dy = (oh - dh) / 2;
+    if (ow < oh && touch_active_layout()) dy = (int)(0.04 * oh);      /* portrait with touch controls: picture on top, controls below */
+    dst = (SDL_Rect){ (ow - dw) / 2, dy, dw, dh };
+    touch_set_picture_bottom(dst.y + dst.h);
 }
 static void present_picture(void) {
     const uint32_t *src = fb;
@@ -401,6 +405,11 @@ int main(int argc, char **argv) {
     if (!win || !ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     apply_video();
     input_init(input_cfg);
+#ifdef __ANDROID__
+    touch_init(1);
+#else
+    touch_init(0);
+#endif
     colors_init(colors_cfg, gloves_arg, shorts_arg);
 
     int running = 1, paused = 0, fast = 0, muted = nosound, unfocused = 0;
@@ -421,8 +430,10 @@ int main(int argc, char **argv) {
     while (running && (frames < 0 || frame < frames)) {
         SDL_Event e;
         int esc_pressed = 0;
+        { int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh); touch_set_size(ow, oh); }
         update_dst();
         while (SDL_PollEvent(&e)) {
+            if (touch_event(&e)) continue;
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) unfocused = 1;
@@ -467,7 +478,7 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        fast = input_fast_held();
+        fast = input_fast_held() || touch_fast_held();
         int idle = paused || (settings.pause_unfocused && unfocused);      /* nothing runs while idle */
         int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1] || menu_req;
         menu_req = 0;   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
@@ -477,7 +488,7 @@ int main(int argc, char **argv) {
         menu_prev = mh;
         int rewinding = 0;
         if (menu_active()) {
-            int mc = menu_update(input_poll(), esc_pressed);
+            int mc = menu_update(input_poll() | touch_buttons(), esc_pressed);
             if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */
             if (mc & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }   /* a new width needs the frame drawn again */
             if (mc & MENU_RESET_GAME) {
@@ -486,7 +497,7 @@ int main(int argc, char **argv) {
                 audio_reset_filter(); audio_started = 0;
             }
             if (mc & MENU_QUIT) running = 0;                 /* the save file is written on the way out, below */
-        } else if (!idle && settings.rewind && input_rewind_held() && rewind_frames_available() > 0) {
+        } else if (!idle && settings.rewind && (input_rewind_held() || touch_rewind_held()) && rewind_frames_available() > 0) {
             turbo_reset();
             if (rec_f && !rewind_was) rec_mark("rewind");
             rewinding = rewind_back(2);                 /* hold to run backwards, 2x real time */
@@ -495,7 +506,7 @@ int main(int argc, char **argv) {
         } else if (!idle) {
             turbo_actions(input_action_held(ACT_TURBO), input_action_held(ACT_MACRO_REC), input_action_held(ACT_MACRO_PLAY));
             { const char *tm = turbo_message(); if (tm) toast("%s", tm); }
-            uint16_t live = input_poll();
+            uint16_t live = input_poll() | touch_buttons();
             int runs = fast ? settings.fast_forward : 1;
             while (runs--) {
                 snes.joy[0] = turbo_frame(live);                /* turbo / macro, once per emulated frame */
@@ -531,6 +542,7 @@ int main(int argc, char **argv) {
             SDL_UpdateTexture(otex, NULL, ovl, W * 4);
             SDL_RenderCopy(ren, otex, NULL, &dst);
         }
+        touch_draw(ren, input_pad_present(), menu_active());          /* window pixels, over everything */
         SDL_RenderPresent(ren);
 
         uint64_t now = SDL_GetPerformanceCounter();

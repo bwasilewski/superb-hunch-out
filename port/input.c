@@ -134,6 +134,8 @@ static SDL_GameController *gc;
 static SDL_Joystick *joy;
 static SDL_JoystickID dev_id = -1;
 
+int input_pad_present(void) { return gc != NULL || joy != NULL; }
+
 static void device_open(void) {
     if (gc || joy) return;
 #ifdef __ANDROID__
