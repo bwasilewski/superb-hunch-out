@@ -486,9 +486,9 @@ int main(int argc, char **argv) {
             if (touch_event(&e)) continue;
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
-            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) unfocused = 1;
+            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) { unfocused = 1; touch_reset(); }
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) unfocused = 0;
-            else if (e.type == SDL_APP_WILLENTERBACKGROUND) { if (frames < 0) sram_save(srm); unfocused = 1; }   /* Android may kill us from here */
+            else if (e.type == SDL_APP_WILLENTERBACKGROUND) { if (frames < 0) sram_save(srm); unfocused = 1; touch_reset(); }   /* Android may kill us from here */
             else if (e.type == SDL_APP_DIDENTERFOREGROUND) unfocused = 0;
             else if (e.type == SDL_RENDER_DEVICE_RESET || e.type == SDL_RENDER_TARGETS_RESET) apply_video();     /* the GL context was lost: textures are gone */
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -537,6 +537,7 @@ int main(int argc, char **argv) {
         }
         menu_prev = mh;
         int rewinding = 0;
+        touch_set_menu_open(menu_active());
         if (menu_active()) {
             int mc = menu_update(input_poll() | touch_buttons(), esc_pressed);
             if (mc & MENU_COLORS_CHANGED) redraw_last_frame();                   /* live preview of the new colours */

@@ -7,10 +7,11 @@
 #define MAXF 10
 #define SHOW_MS 10000                    /* with a gamepad attached, the controls stay this long after the last touch */
 
-typedef struct { int down; SDL_FingerID id; float x, y; int on_dpad; } Finger;   /* x, y in 0..1 of the window */
+typedef struct { int down; SDL_FingerID id; float x, y; int on_dpad; SDL_Keycode action; } Finger;   /* x, y in 0..1 of the window */
 static Finger fin[MAXF];
 static int out_w = 1920, out_h = 1080, show_default, ever_touched, pic_bottom;   /* pic_bottom: where the picture ends (portrait layout) */
 static Uint32 last_touch;
+static int menu_is_open;               /* the options menu is up: save / load state are not offered then */
 
 /* ---- layout, in window pixels (everything scales with the window height) ---- */
 typedef struct { float cx, cy, r; } Circle;
@@ -93,6 +94,11 @@ void touch_init(int show_by_default) {
     layout();
 }
 
+/* Forget every finger. Called when the window loses focus or the app goes to the background: SDL never sends the
+   FINGERUP for a finger that was down at that moment, so without this the buttons would stay held. */
+void touch_reset(void) { memset(fin, 0, sizeof fin); }
+void touch_set_menu_open(int open) { menu_is_open = open; }
+
 int touch_active_layout(void) { return show_default || ever_touched; }
 int touch_portrait(void) { return out_h > out_w; }
 void touch_set_picture_bottom(int y) { if (y != pic_bottom) { pic_bottom = y; layout(); } }
@@ -119,16 +125,28 @@ int touch_event(const SDL_Event *e) {
     float px = t->x * out_w, py = t->y * out_h;
     int slot = -1;
     for (int i = 0; i < MAXF; i++) if (fin[i].down && fin[i].id == t->fingerId) { slot = i; break; }
-    if (e->type == SDL_FINGERUP) { if (slot >= 0) fin[slot].down = 0; return 1; }
+    if (e->type == SDL_FINGERUP) {
+        if (slot >= 0) {
+            /* Save, load and menu act when the finger lifts while still on the button, so a stray touch that slides away
+               (or lands there by accident while playing) does nothing. Save and load are ignored while the menu is open. */
+            SDL_Keycode a = fin[slot].action;
+            if (a) {
+                const Circle *c = a == SDLK_F5 ? &L.sav : a == SDLK_F9 ? &L.lod : &L.menu;
+                if (in_circle(c, px, py, 0.02f * fminf((float)out_w, (float)out_h)) && (a == SDLK_AC_BACK || !menu_is_open)) push_key(a);
+            }
+            fin[slot].down = 0;
+        }
+        return 1;
+    }
     if (slot < 0) {
         if (e->type == SDL_FINGERMOTION) return 1;
         for (int i = 0; i < MAXF; i++) if (!fin[i].down) { slot = i; break; }
         if (slot < 0) return 1;
-        fin[slot] = (Finger){ 1, t->fingerId, t->x, t->y, 0 };
+        fin[slot] = (Finger){ 1, t->fingerId, t->x, t->y, 0, 0 };
         if (in_circle(&L.dpad, px, py, (out_h > out_w ? 0.04f : 0.08f) * fminf((float)out_w, (float)out_h))) fin[slot].on_dpad = 1;
-        else if (in_circle(&L.sav, px, py, 0.02f * fminf((float)out_w, (float)out_h))) push_key(SDLK_F5);
-        else if (in_circle(&L.lod, px, py, 0.02f * fminf((float)out_w, (float)out_h))) push_key(SDLK_F9);
-        else if (in_circle(&L.menu, px, py, 0.02f * fminf((float)out_w, (float)out_h))) push_key(SDLK_AC_BACK);
+        else if (in_circle(&L.sav, px, py, 0.02f * fminf((float)out_w, (float)out_h))) fin[slot].action = SDLK_F5;
+        else if (in_circle(&L.lod, px, py, 0.02f * fminf((float)out_w, (float)out_h))) fin[slot].action = SDLK_F9;
+        else if (in_circle(&L.menu, px, py, 0.02f * fminf((float)out_w, (float)out_h))) fin[slot].action = SDLK_AC_BACK;
         return 1;
     }
     fin[slot].x = t->x; fin[slot].y = t->y;

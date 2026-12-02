@@ -82,6 +82,8 @@ along with settings, saves and screenshots.
 state, load state and the menu. In landscape they sit over the sides of the picture. In portrait the picture goes at the
 top, shown in 4:3 whatever your widescreen setting is, and the controls go below it. They hide while a gamepad is
 attached, and come back for a few seconds when you touch the screen. The Android Back button opens the options menu.
+The save, load and menu buttons act when you lift your finger while still on them, so a stray touch or a slide off the
+button does nothing, and save and load are ignored while the menu is open.
 
 **Two kinds of build.** The normal build embeds code recompiled from the game, so **keep that APK to yourself and don't
 publish it.** The `--interp-only` build leaves that code out and runs everything on the interpreter, so the app contains
@@ -378,6 +380,7 @@ and `--frames N` for the fuzz runs.
 | `make -C port test-turbo` | Turbo and macro logic |
 | `make -C port test-fio` | Atomic file writes, text helpers, and the SHA-1 used to recognise the ROM |
 | `make -C port test-core` | Save-state validation and the NMI flag's lifetime (no ROM needed) |
+| `make -C port test-touch` | Touch controls with synthetic finger events (save / load act on lift, focus-loss reset) |
 | `tools/lockstep.sh` | Per-frame comparison of recompiled against interpreter (see [Verification](#verification)) |
 
 Tests that need the ROM skip themselves if `baserom/spo_usa.sfc` is missing. The Android app has no automated tests yet.

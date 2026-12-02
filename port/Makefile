@@ -141,3 +141,11 @@ $(BUILD)/core_test: tests/core_test.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c 
 test-core: $(BUILD)/core_test
 	$(BUILD)/core_test
 .PHONY: test-core
+
+# touch controls with synthetic finger events (SDL's dummy video driver, no window)
+$(BUILD)/touch_test: tests/touch_test.c touch.c touch.h font5x7.h
+	@mkdir -p $(BUILD)
+	$(CC) -O1 -Wall -I. $(SDL_CFLAGS) -o $@ tests/touch_test.c touch.c $(SDL_LIBS)
+test-touch: $(BUILD)/touch_test
+	SDL_VIDEODRIVER=dummy $(BUILD)/touch_test
+.PHONY: test-touch

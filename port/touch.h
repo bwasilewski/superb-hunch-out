@@ -7,7 +7,8 @@
  *   - D-pad: a finger that starts on it stays on it (slide the thumb around freely). 8 directions.
  *   - Face buttons and the rest are checked by where the finger is, so rolling a thumb from B to A presses both
  *     for a moment, as on a real pad.
- *   - Save / load state and Menu act on touch-down by pushing the same key events as F5 / F9 / Back.
+ *   - Save / load state and Menu act when the finger lifts while still on the button, by pushing the same key events as
+ *     F5 / F9 / Back. Save and load are ignored while the options menu is open.
  *
  * Shown on Android unless a gamepad is attached (touching the screen brings it back for a while). On other
  * platforms it appears only after the first touch event, so touchscreens work but nothing changes for everyone else. */
@@ -28,6 +29,9 @@ int touch_active_layout(void);
 void touch_set_picture_bottom(int y);
 /* Feed SDL events; returns 1 if the event was a finger event (consumed). */
 int touch_event(const SDL_Event *e);
+/* Release every finger (window lost focus, app went to the background: the matching FINGERUP never arrives). */
+void touch_reset(void);
+void touch_set_menu_open(int open);
 
 uint16_t touch_buttons(void);     /* SNES pad bits ($4218 layout) held by touch right now */
 int touch_fast_held(void);
