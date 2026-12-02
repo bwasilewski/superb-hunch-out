@@ -28,6 +28,7 @@ public class RomPickerActivity extends Activity {
     static final String ROM_NAME = "spo_usa.sfc";
     private static final int REQ_PICK = 1;
     private TextView status;
+    private Button pickButton;
 
     private File romFile() { return new File(getFilesDir(), ROM_NAME); }
 
@@ -74,7 +75,8 @@ public class RomPickerActivity extends Activity {
                 + "It is checked, then copied into this app's private storage.");
         help.setGravity(Gravity.CENTER);
         help.setPadding(0, 24, 0, 24);
-        Button pick = new Button(this);
+        final Button pick = new Button(this);
+        pickButton = pick;
         pick.setText("Choose ROM file");
         pick.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -98,28 +100,54 @@ public class RomPickerActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req != REQ_PICK || res != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
+        final Uri uri = data.getData();
+        status.setText("Checking the file...");
+        pickButton.setEnabled(false);
+        // Reading, hashing and copying a few megabytes can take a while on slow storage: not on the UI thread.
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String result = null;
+                boolean ok = false;
+                try {
+                    result = importRom(uri);
+                    ok = result == null;
+                } catch (Exception e) {
+                    result = "Could not read that file: " + e.getMessage();
+                }
+                final String msg = result;
+                final boolean done = ok;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing()) return;
+                        if (done) { startGame(); return; }
+                        status.setText(msg);
+                        pickButton.setEnabled(true);
+                    }
+                });
+            }
+        }, "rom-import").start();
+    }
+
+    /** Reads the chosen file, checks it, and stores it. Returns null on success, else a message for the user. */
+    private String importRom(Uri uri) throws Exception {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new Exception("the file could not be opened.");
             ByteArrayOutputStream bo = new ByteArrayOutputStream(3 << 20);
             byte[] buf = new byte[1 << 16];
             int r;
             while ((r = in.read(buf)) > 0) {
                 bo.write(buf, 0, r);
-                if (bo.size() > (8 << 20)) throw new Exception("That file is too big to be the ROM.");
+                if (bo.size() > (8 << 20)) return "That file is too big to be the ROM.";
             }
             byte[] all = bo.toByteArray();
             int skip = headerLen(all.length);
             byte[] rom = Arrays.copyOfRange(all, skip, all.length);
-            if (!sha1(rom, 0, rom.length).equals(ROM_SHA1)) {
-                status.setText("That is not the expected ROM (SHA-1 does not match the USA release). Nothing was kept.");
-                return;
-            }
+            if (!sha1(rom, 0, rom.length).equals(ROM_SHA1))
+                return "That is not the expected ROM (SHA-1 does not match the USA release). Nothing was kept.";
             File tmp = new File(getFilesDir(), ROM_NAME + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(rom); }
-            if (!tmp.renameTo(romFile())) throw new Exception("Could not store the ROM.");
-            startGame();
-        } catch (Exception e) {
-            status.setText("Could not read that file: " + e.getMessage());
+            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(rom); out.getFD().sync(); }
+            if (!tmp.renameTo(romFile())) { tmp.delete(); return "Could not store the ROM."; }
+            return null;
         }
     }
 
