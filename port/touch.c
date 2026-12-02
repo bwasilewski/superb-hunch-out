@@ -58,8 +58,9 @@ static void layout_portrait(void) {
 static void layout(void) {
     if (out_h > out_w) { layout_portrait(); return; }
     float w = (float)out_w, h = (float)out_h;
-    L.dpad = (Circle){ 0.30f * h, 0.70f * h, 0.24f * h };
-    float fcx = w - 0.30f * h, fcy = 0.67f * h, d = 0.155f * h, br = 0.105f * h;
+    float fcy = 0.67f * h;                                          /* centre line of the face buttons */
+    L.dpad = (Circle){ 0.30f * h, fcy + 0.004f * h, 0.24f * h };    /* the D-pad looks level with them a few pixels lower than exact */
+    float fcx = w - 0.30f * h, d = 0.155f * h, br = 0.105f * h;
     L.face[FY] = (Circle){ fcx - d, fcy, br };
     L.face[FX] = (Circle){ fcx, fcy - d, br };
     L.face[FB] = (Circle){ fcx, fcy + d, br };
