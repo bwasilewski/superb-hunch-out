@@ -366,6 +366,7 @@ and `--frames N` for the fuzz runs.
 | `make -C port test-audio` | Audio options, and each interpolation mode against the real emulator |
 | `make -C port test-hooks` | Cheats config and infinite stamina against the real emulator |
 | `make -C port test-turbo` | Turbo and macro logic |
+| `make -C port test-fio` | Atomic file writes, text helpers, and the SHA-1 used to recognise the ROM |
 | `tools/lockstep.sh` | Per-frame comparison of recompiled against interpreter (see [Verification](#verification)) |
 
 Tests that need the ROM skip themselves if `baserom/spo_usa.sfc` is missing. The Android app has no automated tests yet.

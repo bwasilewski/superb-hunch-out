@@ -119,3 +119,11 @@ $(BUILD)/turbo_test: tests/turbo_test.c turbo.c turbo.h
 test-turbo: $(BUILD)/turbo_test
 	$(BUILD)/turbo_test
 .PHONY: test-turbo
+
+# file helpers and SHA-1 (no SDL; checks the ROM's hash too if the ROM is there)
+$(BUILD)/fio_test: tests/fio_test.c fio.c fio.h sha1.c sha1.h
+	@mkdir -p $(BUILD)
+	$(CC) -O1 -Wall -Wextra -Wno-unused-parameter -o $@ tests/fio_test.c fio.c sha1.c
+test-fio: $(BUILD)/fio_test
+	$(BUILD)/fio_test ../baserom/spo_usa.sfc ../baserom/spo_usa.sha1
+.PHONY: test-fio
