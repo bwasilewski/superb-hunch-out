@@ -43,9 +43,10 @@ static SDL_Renderer *ren;
 static SDL_Texture *tex, *otex;
 static int W, par, scale, fullscreen, wide_extra;
 static int last_w, cur_k;
+static int narrow_view;          /* portrait with touch controls: the picture is shown in 4:3 whatever the widescreen setting says */
 
 static void apply_video(void) {
-    ppu_wide_extra = settings.widescreen ? wide_extra : 0;
+    ppu_wide_extra = settings.widescreen && !narrow_view ? wide_extra : 0;
     W = ppu_line_width();
     cur_k = filter_factor(settings.filter);
     if (tex) SDL_DestroyTexture(tex);
@@ -431,6 +432,11 @@ int main(int argc, char **argv) {
         SDL_Event e;
         int esc_pressed = 0;
         { int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh); touch_set_size(ow, oh); }
+        {   /* a tall window with touch controls: a wide picture would be tiny, so use the original 4:3 until it turns sideways again */
+            int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
+            int nv = ow < oh && touch_active_layout();
+            if (nv != narrow_view) { narrow_view = nv; apply_video(); if (paused || menu_active()) redraw_last_frame(); }
+        }
         update_dst();
         while (SDL_PollEvent(&e)) {
             if (touch_event(&e)) continue;
