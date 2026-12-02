@@ -3,7 +3,11 @@
 
 int filter_factor(int f) {
     switch (f) {
+#ifdef __ANDROID__
+    case FILTER_SHARP: return 2;                  /* the 4x replicate (a 5.7 MB upload per frame) is too heavy on phones */
+#else
     case FILTER_SHARP: return 4;
+#endif
     case FILTER_SCANLINES: case FILTER_CRT: return 3;
     default: return 1;
     }
@@ -61,7 +65,7 @@ static void crt(const uint32_t *src, int w, int h, uint32_t *dst) {
 
 void filter_apply(int f, const uint32_t *src, int w, int h, uint32_t *dst) {
     switch (f) {
-    case FILTER_SHARP: replicate(src, w, h, 4, dst); break;
+    case FILTER_SHARP: replicate(src, w, h, filter_factor(FILTER_SHARP), dst); break;
     case FILTER_SCANLINES: scanlines(src, w, h, dst); break;
     case FILTER_CRT: crt(src, w, h, dst); break;
     default: memcpy(dst, src, (size_t)w * h * 4); break;
