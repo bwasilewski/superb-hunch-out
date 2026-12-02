@@ -34,5 +34,8 @@ android {
             signingConfig signingConfigs.debug      // sideload builds only; there is no release signing key in this repo
         }
     }
+    // AGP 8.1 aligns libraries inside the APK to 4 KB. Compressed, extracted libraries do not need zip alignment, so the
+    // app stays 16 KB compatible without a newer AGP.
+    packaging { jniLibs { useLegacyPackaging = true } }
     lint { abortOnError false }
 }

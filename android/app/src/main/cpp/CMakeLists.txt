@@ -6,6 +6,10 @@ get_filename_component(REPO "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)
 
 option(SPO_INTERP_ONLY "Build without the recompiled blocks (port/gen): no ROM-derived code in the library" OFF)
 
+# Devices with 16 KB memory pages (Pixel 8 and later on recent Android) need every native library's ELF segments
+# aligned to 16 KB. NDK r26 defaults to 4 KB, so say it explicitly, for SDL2 as well.
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384")
+
 # SDL2, fetched by tools/build_android.sh into android/third_party (never committed)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
