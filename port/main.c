@@ -124,13 +124,27 @@ static void state_save(const char *path) {
     fwrite(&snes, sizeof snes, 1, f);
     if (!fio_commit(f, path)) fprintf(stderr, "cannot write %s\n", path);
 }
+/* The pointers that tie a machine to this process (ROM, picture buffer, callbacks). A machine image from a file or a
+   snapshot has to get these put back; copying them through a struct this small, rather than keeping a second copy of the
+   whole ~300 KB machine on the stack, matters on Android where the game thread's stack is about 1 MB. */
+typedef struct {
+    const uint8_t *rom; size_t rom_size; uint32_t *fb; int (*step)(Snes *);
+    void (*on_write)(Snes *, uint32_t, uint8_t); void *user;
+    uint8_t (*read)(void *, uint32_t); void (*write)(void *, uint32_t, uint8_t); void (*on_insn)(Cpu *, uint32_t, uint8_t);
+} Host;
+static Host host_of(const Snes *s) {
+    return (Host){ s->rom, s->rom_size, s->fb, s->step, s->on_write, s->user, s->cpu.read, s->cpu.write, s->cpu.on_insn };
+}
+static void host_apply(Snes *s, const Host *h) {
+    s->rom = h->rom; s->rom_size = h->rom_size; s->fb = h->fb; s->step = h->step; s->on_write = h->on_write; s->user = h->user;
+    s->cpu.read = h->read; s->cpu.write = h->write; s->cpu.on_insn = h->on_insn;
+    s->cpu.ctx = s;
+}
 /* Copy a machine image into 'snes', keeping this process's host pointers. */
-static void restore_from(const Snes *src, const Snes *keep) {
+static void restore_from(const Snes *src) {
+    Host h = host_of(&snes);
     memcpy(&snes, src, sizeof snes);
-    snes.rom = keep->rom; snes.rom_size = keep->rom_size; snes.fb = keep->fb; snes.step = keep->step;
-    snes.on_write = keep->on_write; snes.user = keep->user;
-    snes.cpu.read = keep->cpu.read; snes.cpu.write = keep->cpu.write; snes.cpu.on_insn = keep->cpu.on_insn;
-    snes.cpu.ctx = &snes;
+    host_apply(&snes, &h);
 }
 
 /* The machine as it was before the last frame ran, so the frame can be redrawn (e.g. after a colour
@@ -141,8 +155,7 @@ static int snap_valid;
 static void snapshot(void) { memcpy(&snap, &snes, sizeof snes); snap_joy = snes.joy[0]; snap_valid = 1; }
 static void redraw_last_frame(void) {
     if (!snap_valid) return;
-    Snes keep = snes;
-    restore_from(&snap, &keep);
+    restore_from(&snap);
     snes.joy[0] = snap_joy;
     snes_run_frame(&snes);
     snes.audio_n = 0;
@@ -192,8 +205,7 @@ static void take_screenshot(void) {
 static Snes rwbuf;
 static int rewind_back(int frames) {
     if (rewind_step(&rwbuf, frames) == 0) return 0;
-    Snes keep = snes;
-    restore_from(&rwbuf, &keep);
+    restore_from(&rwbuf);
     snes.joy[0] = 0;
     snapshot();                                       /* the menu / redraw baseline is this state */
     snes_run_frame(&snes);
@@ -201,17 +213,16 @@ static int rewind_back(int frames) {
     return 1;
 }
 
+static Snes ldbuf;
 static int state_load(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
     char magic[8]; uint32_t sz;
     if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "SPOSTATE", 8) || fread(&sz, 4, 1, f) != 1 || sz != sizeof snes) { fclose(f); return 0; }
-    Snes keep = snes;
-    int ok = fread(&snes, sizeof snes, 1, f) == 1;
+    int ok = fread(&ldbuf, sizeof snes, 1, f) == 1;       /* into a scratch buffer: a bad file must not touch the running machine */
     fclose(f);
-    if (!ok) { snes = keep; return 0; }
-    Snes loaded = snes;
-    restore_from(&loaded, &keep);
+    if (!ok) return 0;
+    restore_from(&ldbuf);
     rewind_reset();                                   /* the history no longer leads to this state */
     return 1;
 }
@@ -245,11 +256,10 @@ static void rec_mark(const char *what) { if (rec_f) fprintf(rec_f, "# %s at fram
 /* Power-cycle the emulated console: everything starts over, but the battery save (SRAM) survives, as on hardware. */
 static void game_reset(void) {
     static uint8_t sram_keep[sizeof snes.sram];
-    Snes keep = snes;
+    Host h = host_of(&snes);
     memcpy(sram_keep, snes.sram, sizeof sram_keep);
-    snes_init(&snes, keep.rom, keep.rom_size);
-    snes.fb = keep.fb; snes.step = keep.step; snes.on_write = keep.on_write; snes.user = keep.user;
-    snes.cpu.on_insn = keep.cpu.on_insn;
+    snes_init(&snes, h.rom, h.rom_size);
+    host_apply(&snes, &h);
     memcpy(snes.sram, sram_keep, sizeof sram_keep);
     rewind_reset();                                   /* the history belongs to the run that was just thrown away */
     turbo_reset();
