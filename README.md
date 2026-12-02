@@ -68,6 +68,7 @@ There are no downloads for any platform. You build it yourself from your own ROM
 ```sh
 tools/build_android.sh                     # generates port/gen from baserom/spo_usa.sfc, then builds the APK
 tools/build_android.sh --interp-only       # skips the generated code entirely
+tools/build_android.sh --release           # the publishable build: interpreter-only, signed with your release key (docs/RELEASING.md)
 ABIS=arm64-v8a,x86_64 tools/build_android.sh
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -400,7 +401,7 @@ port/           SDL2 front end, runtime, menu, settings, cheats, turbo, rewind, 
 android/        Android app: Gradle project, ROM picker, CMake build (SDL2 is downloaded, not committed)
 tools/          disassembler, recompiler, generators, regeneration and Android build scripts
 analysis/       coverage.txt: which instructions the game executes (drives the disassembler and recompiler)
-docs/           PIPELINE.md (build pipeline), ram_map.md (work-RAM addresses)
+docs/           PIPELINE.md (build pipeline), RELEASING.md (publishing), ram_map.md (work-RAM addresses)
 baserom/        put your ROM here (git-ignored); spo_usa.sha1 holds the expected hash
 src/            converted bank sources (generated from your ROM)
 LICENSE, THIRD_PARTY_NOTICES.md
