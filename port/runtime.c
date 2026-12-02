@@ -2,7 +2,12 @@
 #include "recomp.h"
 #include <stdio.h>
 
+#ifdef SPO_NO_GEN
+/* Interpreter-only build: no recompiled blocks are linked in, every instruction runs on the interpreter. */
+static void gen_register_all(RegFn reg) { (void)reg; }
+#else
 void gen_register_all(RegFn reg);
+#endif
 
 #define TABLE_BITS 21                 /* 64 banks x 32 KiB */
 static BlockFn table[1u << TABLE_BITS];
