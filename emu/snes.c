@@ -419,7 +419,10 @@ int snes_validate(const Snes *s) {
 
 void snes_run_frame(Snes *s) {
     for (s->scanline = 0; s->scanline < LINES_PER_FRAME; s->scanline++) {
-        if (s->scanline == 0) hdma_init(s);
+        if (s->scanline == 0) {
+            s->nmi_flag = false;                     /* RDNMI is cleared when vblank ends, whether or not the game read it */
+            hdma_init(s);
+        }
         if (s->scanline < 224) {
             if (s->hdmaen) hdma_line(s);
             if (s->fb) ppu_render_line(&s->ppu, s->scanline, s->fb + s->scanline * ppu_line_width());
