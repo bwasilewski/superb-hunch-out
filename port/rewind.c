@@ -28,7 +28,7 @@ static Delta encode(const uint8_t *a, const uint8_t *b, size_t n) {
     size_t i = 0;
     while (i < n) {
         size_t z = i;
-        while (z + 8 <= n && *(const uint64_t *)(a + z) == *(const uint64_t *)(b + z)) z += 8;
+        while (z + 8 <= n && memcmp(a + z, b + z, 8) == 0) z += 8;      /* memcmp, not a uint64_t cast: no alignment or aliasing assumptions */
         while (z < n && a[z] == b[z]) z++;
         size_t zeros = z - i;
         if (z >= n) { put_varint(&p, zeros); put_varint(&p, 0); break; }
