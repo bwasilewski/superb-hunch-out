@@ -127,6 +127,7 @@ static void state_save(const char *path) {
     fwrite(&snes, sizeof snes, 1, f);
     if (!fio_commit(f, path)) fprintf(stderr, "cannot write %s\n", path);
 }
+
 /* The pointers that tie a machine to this process (ROM, picture buffer, callbacks). A machine image from a file or a
    snapshot has to get these put back; copying them through a struct this small, rather than keeping a second copy of the
    whole ~300 KB machine on the stack, matters on Android where the game thread's stack is about 1 MB. */
@@ -270,6 +271,82 @@ static void game_reset(void) {
     rec_begin();                                      /* a recording restarts with the console */
 }
 
+static void usage(const char *prog) {
+    fprintf(stderr,
+        "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--force] [--widescreen [W:H] | --no-widescreen]\n"
+        "          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--record FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n"
+        "          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n"
+        "          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n"
+        "          [--menu-shot FILE [--menu-keys KEYS]]\n", prog);
+}
+
+/* Save an ARGB picture as a BMP (the headless test options). */
+static void write_bmp(const char *path, uint32_t *px, int w, int h) {
+    SDL_Surface *sf = SDL_CreateRGBSurfaceFrom(px, w, h, 32, w * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+    if (!sf) return;
+    SDL_SaveBMP(sf, path);
+    SDL_FreeSurface(sf);
+}
+
+/* --test-input: print SNES buttons as they are pressed; Esc or close to quit. */
+static int run_input_test(const char *input_cfg) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    SDL_Window *tw = SDL_CreateWindow("spo input test (focus this window; Esc quits)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480, 120, 0);
+    input_init(input_cfg);
+    static const struct { uint16_t bit; const char *name; } names[] = {
+        { 0x0800, "Up" }, { 0x0400, "Down" }, { 0x0200, "Left" }, { 0x0100, "Right" }, { 0x8000, "B" }, { 0x0080, "A" },
+        { 0x4000, "Y" }, { 0x0040, "X" }, { 0x0020, "L" }, { 0x0010, "R" }, { 0x2000, "Select" }, { 0x1000, "Start" } };
+    printf("Press buttons; Esc or closing the window quits.\n");
+    uint16_t last = 0; int run = 1;
+    while (run) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) run = 0;
+            else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
+        }
+        uint16_t now = input_poll();
+        if (now != last) {
+            printf("held:");
+            for (unsigned k = 0; k < sizeof names / sizeof *names; k++) if (now & names[k].bit) printf(" %s", names[k].name);
+            printf("%s\n", now ? "" : " (none)");
+            fflush(stdout);
+            last = now;
+        }
+        SDL_Delay(5);
+    }
+    input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
+    return 0;
+}
+
+/* --menu-shot: a scripted run of the options menu for headless tests. */
+static void run_menu_shot(const char *menu_shot, const char *menu_keys) {
+    menu_open();
+    menu_update(0, 0);                              /* settle the edge detector */
+    for (const char *k = menu_keys; *k; k++) {
+        static const struct { char key; uint16_t bit; } kb[] = { {'u',0x0800}, {'d',0x0400}, {'l',0x0200}, {'r',0x0100}, {'a',0x0080}, {'b',0x8000}, {'y',0x4000} };
+        for (unsigned i = 0; i < sizeof kb / sizeof *kb; i++)
+            if (kb[i].key == *k) {
+                int ch = menu_update(kb[i].bit, 0);
+                menu_update(0, 0);
+                if (ch & MENU_COLORS_CHANGED) redraw_last_frame();
+                if (ch & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }
+                if (ch & MENU_RESET_GAME) {                  /* test aid: reset, then let the game boot for a while */
+                    uint32_t crc0 = 0, crc1 = 0;
+                    for (unsigned j = 0; j < sizeof snes.sram; j++) crc0 = crc0 * 31 + snes.sram[j];
+                    game_reset();
+                    for (unsigned j = 0; j < sizeof snes.sram; j++) crc1 = crc1 * 31 + snes.sram[j];
+                    printf("reset: sram %s, frame counter %llu, stamina byte %02x\n", crc0 == crc1 ? "kept" : "CHANGED", (unsigned long long)snes.frame, snes.wram[0x89F]);
+                    for (int fr = 0; fr < 400; fr++) { snes_run_frame(&snes); snes.audio_n = 0; }
+                    printf("after 400 frames: bgmode %02x, frame counter %llu\n", snes.ppu.bgmode, (unsigned long long)snes.frame);
+                }
+                if (ch & MENU_QUIT) printf("quit requested\n");
+            }
+    }
+    menu_draw(ovl, W, H);
+    menu_composite(fb, ovl, W * H);
+    write_bmp(menu_shot, fb, W, H);
+}
+
 int main(int argc, char **argv) {
     const char *rom_path = NULL, *bmp = NULL, *load_st = NULL, *input_cfg = NULL;
     int list_pads = 0, test_input = 0, force_rom = 0;
@@ -346,35 +423,8 @@ int main(int argc, char **argv) {
         SDL_Quit();
         return 0;
     }
-    if (test_input) {                                   /* print SNES buttons as they are pressed; Esc or close to quit */
-        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-        SDL_Window *tw = SDL_CreateWindow("spo input test (focus this window; Esc quits)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480, 120, 0);
-        input_init(input_cfg);
-        static const struct { uint16_t bit; const char *name; } names[] = {
-            { 0x0800, "Up" }, { 0x0400, "Down" }, { 0x0200, "Left" }, { 0x0100, "Right" }, { 0x8000, "B" }, { 0x0080, "A" },
-            { 0x4000, "Y" }, { 0x0040, "X" }, { 0x0020, "L" }, { 0x0010, "R" }, { 0x2000, "Select" }, { 0x1000, "Start" } };
-        printf("Press buttons; Esc or closing the window quits.\n");
-        uint16_t last = 0; int run = 1;
-        while (run) {
-            SDL_Event e;
-            while (SDL_PollEvent(&e)) {
-                if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) run = 0;
-                else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
-            }
-            uint16_t now = input_poll();
-            if (now != last) {
-                printf("held:");
-                for (unsigned k = 0; k < sizeof names / sizeof *names; k++) if (now & names[k].bit) printf(" %s", names[k].name);
-                printf("%s\n", now ? "" : " (none)");
-                fflush(stdout);
-                last = now;
-            }
-            SDL_Delay(5);
-        }
-        input_shutdown(); SDL_DestroyWindow(tw); SDL_Quit();
-        return 0;
-    }
-    if (!rom_path) { fprintf(stderr, "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--force] [--widescreen [W:H] | --no-widescreen]\n          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--record FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n          [--menu-shot FILE [--menu-keys KEYS]]\n", argv[0]); return 1; }
+    if (test_input) return run_input_test(input_cfg);
+    if (!rom_path) { usage(argv[0]); return 1; }
     size_t rom_size; uint8_t *rom = load_file(rom_path, &rom_size);
     if (!rom) { fprintf(stderr, "cannot read %s\n", rom_path); return 1; }
     if (rom_size & 0x3FF) { rom += rom_size & 0x3FF; rom_size &= ~(size_t)0x3FF; }   /* skip copier header */
@@ -467,10 +517,10 @@ int main(int argc, char **argv) {
     while (running && (frames < 0 || frame < frames)) {
         SDL_Event e;
         int esc_pressed = 0;
-        { int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh); touch_set_size(ow, oh); }
         {   /* A tall window with touch controls: a wide picture would be tiny, so widescreen goes off (at start too) and comes back
                when the window turns sideways, unless the user turned it on themselves in the meantime. */
             int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
+            touch_set_size(ow, oh);
             int tall = ow < oh && touch_active_layout();
             if (tall && !in_portrait) {
                 in_portrait = 1;
@@ -621,51 +671,18 @@ int main(int argc, char **argv) {
     if (banner_shot) {
         menu_draw_banner(ovl, W, H, banner_text);
         menu_composite(fb, ovl, W * H);
-        SDL_Surface *bs = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-        SDL_SaveBMP(bs, banner_shot); SDL_FreeSurface(bs);
+        write_bmp(banner_shot, fb, W, H);
     }
-    if (menu_shot) {                                    /* scripted menu run for headless tests */
-        menu_open();
-        menu_update(0, 0);                              /* settle the edge detector */
-        for (const char *k = menu_keys; *k; k++) {
-            static const struct { char key; uint16_t bit; } kb[] = { {'u',0x0800}, {'d',0x0400}, {'l',0x0200}, {'r',0x0100}, {'a',0x0080}, {'b',0x8000}, {'y',0x4000} };
-            for (unsigned i = 0; i < sizeof kb / sizeof *kb; i++)
-                if (kb[i].key == *k) {
-                    int ch = menu_update(kb[i].bit, 0);
-                    menu_update(0, 0);
-                    if (ch & MENU_COLORS_CHANGED) redraw_last_frame();
-                    if (ch & MENU_VIDEO_CHANGED) { apply_video(); redraw_last_frame(); }
-                    if (ch & MENU_RESET_GAME) {                  /* test aid: reset, then let the game boot for a while */
-                        uint32_t crc0 = 0, crc1 = 0;
-                        for (unsigned j = 0; j < sizeof snes.sram; j++) crc0 = crc0 * 31 + snes.sram[j];
-                        game_reset();
-                        for (unsigned j = 0; j < sizeof snes.sram; j++) crc1 = crc1 * 31 + snes.sram[j];
-                        printf("reset: sram %s, frame counter %llu, stamina byte %02x\n", crc0 == crc1 ? "kept" : "CHANGED", (unsigned long long)snes.frame, snes.wram[0x89F]);
-                        for (int fr = 0; fr < 400; fr++) { snes_run_frame(&snes); snes.audio_n = 0; }
-                        printf("after 400 frames: bgmode %02x, frame counter %llu\n", snes.ppu.bgmode, (unsigned long long)snes.frame);
-                    }
-                    if (ch & MENU_QUIT) printf("quit requested\n");
-                }
-        }
-        menu_draw(ovl, W, H);
-        menu_composite(fb, ovl, W * H);
-        SDL_Surface *ms = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-        SDL_SaveBMP(ms, menu_shot); SDL_FreeSurface(ms);
-    }
+    if (menu_shot) run_menu_shot(menu_shot, menu_keys);
     if (rewind_shot) {                                  /* headless test: step back and save what the game then shows */
         for (int k = 0; k < rewind_shot_steps; k++) if (!rewind_back(2)) { fprintf(stderr, "rewind: only %d steps of history\n", k); break; }
-        SDL_Surface *rs = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-        SDL_SaveBMP(rs, rewind_shot); SDL_FreeSurface(rs);
+        write_bmp(rewind_shot, fb, W, H);
     }
     if (filter_shot) {
         filter_apply(settings.filter, fb, W, H, fbig);
-        SDL_Surface *fs = SDL_CreateRGBSurfaceFrom(fbig, W * cur_k, H * cur_k, 32, W * cur_k * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-        SDL_SaveBMP(fs, filter_shot); SDL_FreeSurface(fs);
+        write_bmp(filter_shot, fbig, W * cur_k, H * cur_k);
     }
-    if (bmp) {
-        SDL_Surface *s = SDL_CreateRGBSurfaceFrom(fb, W, H, 32, W * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-        SDL_SaveBMP(s, bmp); SDL_FreeSurface(s);
-    }
+    if (bmp) write_bmp(bmp, fb, W, H);
     if (frames >= 0) {
         double secs = (double)(SDL_GetPerformanceCounter() - t0) / freq;
         printf("%ld frames in %.2fs = %.1f fps (recomp blocks=%llu, interp steps=%llu)\n", frame, secs, frame / secs,
