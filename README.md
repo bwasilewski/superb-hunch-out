@@ -377,6 +377,7 @@ and `--frames N` for the fuzz runs.
 | `make -C port test-hooks` | Cheats config and infinite stamina against the real emulator |
 | `make -C port test-turbo` | Turbo and macro logic |
 | `make -C port test-fio` | Atomic file writes, text helpers, and the SHA-1 used to recognise the ROM |
+| `make -C port test-core` | Save-state validation and the NMI flag's lifetime (no ROM needed) |
 | `tools/lockstep.sh` | Per-frame comparison of recompiled against interpreter (see [Verification](#verification)) |
 
 Tests that need the ROM skip themselves if `baserom/spo_usa.sfc` is missing. The Android app has no automated tests yet.

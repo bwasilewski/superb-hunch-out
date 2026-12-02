@@ -67,6 +67,7 @@ typedef struct Snes {
 } Snes;
 
 void snes_init(Snes *s, const uint8_t *rom, size_t size);
+int snes_validate(const Snes *s);   /* 1 if a machine image loaded from a file is in range */
 void snes_run_frame(Snes *s);     /* runs until the next frame boundary */
 uint8_t snes_read(Snes *s, uint32_t addr);
 void snes_write(Snes *s, uint32_t addr, uint8_t val);

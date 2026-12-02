@@ -115,7 +115,10 @@ static void sram_save(const char *path) {
     else fprintf(stderr, "cannot write %s\n", path);
 }
 
-/* States are raw copies of the machine; host pointers are re-established on load. */
+/* States are raw copies of the machine: "SPOSTATE", the size of the machine struct, then the struct itself. They are only
+   valid for the build that wrote them (same struct layout, so not portable between platforms or after the emulator's
+   state changes), which the size check catches; the contents are range-checked on load (snes_validate). Host pointers
+   are re-established on load. */
 static void state_save(const char *path) {
     FILE *f = fio_create(path);
     if (!f) { fprintf(stderr, "cannot write %s\n", path); return; }
@@ -221,7 +224,7 @@ static int state_load(const char *path) {
     if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "SPOSTATE", 8) || fread(&sz, 4, 1, f) != 1 || sz != sizeof snes) { fclose(f); return 0; }
     int ok = fread(&ldbuf, sizeof snes, 1, f) == 1;       /* into a scratch buffer: a bad file must not touch the running machine */
     fclose(f);
-    if (!ok) return 0;
+    if (!ok || !snes_validate(&ldbuf)) return 0;
     restore_from(&ldbuf);
     rewind_reset();                                   /* the history no longer leads to this state */
     return 1;

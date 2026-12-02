@@ -133,3 +133,11 @@ $(BUILD)/fio_test: tests/fio_test.c fio.c fio.h sha1.c sha1.h
 test-fio: $(BUILD)/fio_test
 	$(BUILD)/fio_test ../baserom/spo_usa.sfc ../baserom/spo_usa.sha1
 .PHONY: test-fio
+
+# core: save-state validation and the NMI flag (no SDL, no ROM)
+$(BUILD)/core_test: tests/core_test.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c $(EMU)/snes.h
+	@mkdir -p $(BUILD)
+	$(CC) -O1 -Wall -Wno-unused-function -I$(EMU) -o $@ tests/core_test.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
+test-core: $(BUILD)/core_test
+	$(BUILD)/core_test
+.PHONY: test-core

@@ -402,6 +402,21 @@ static void check_irq(Snes *s) {
     else cpu_irq(&s->cpu);
 }
 
+/* Plausibility check for a machine image that came from a file (a save state): every field that is later used as an
+   index or a loop bound must be in range. Returns 1 if the image is safe to run. */
+int snes_validate(const Snes *s) {
+    if (s->apu_state < 0 || s->apu_state > 2) return 0;
+    if (s->audio_n < 0 || s->audio_n > 1024) return 0;
+    if (s->scanline < 0 || s->scanline > LINES_PER_FRAME) return 0;
+    if (s->dsp.tickno < 0 || s->dsp.tickno > 31) return 0;
+    for (int i = 0; i < 8; i++) {
+        const DspVoice *v = &s->dsp.voice[i];
+        if (v->bufferOffset < 0 || v->bufferOffset > 11) return 0;
+        if (v->brrOffset < 0 || v->brrOffset > 9) return 0;
+    }
+    return 1;
+}
+
 void snes_run_frame(Snes *s) {
     for (s->scanline = 0; s->scanline < LINES_PER_FRAME; s->scanline++) {
         if (s->scanline == 0) hdma_init(s);
