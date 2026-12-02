@@ -55,7 +55,9 @@ static void apply_video(void) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
+#ifndef __ANDROID__
     if (W != last_w && !fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
+#endif
     last_w = W;
     rewind_configure(settings.rewind);
 }
@@ -156,11 +158,17 @@ static void slot_path(char *out, size_t n, const char *rom, int slot) {
 /* Screenshot of the current picture (native pixels, widescreen included) in ~/Pictures/spo, else ./screenshots. */
 static void take_screenshot(void) {
     char dir[1100], path[1200];
+#ifdef __ANDROID__
+    const char *ext = SDL_AndroidGetExternalStoragePath();       /* app-specific folder: no storage permission needed */
+    if (!ext) ext = SDL_AndroidGetInternalStoragePath();
+    snprintf(dir, sizeof dir, "%s/screenshots", ext ? ext : ".");
+#else
     const char *home = getenv("HOME");
     char pics[1024]; snprintf(pics, sizeof pics, "%s/Pictures", home ? home : ".");
     struct stat st;
     if (home && stat(pics, &st) == 0 && S_ISDIR(st.st_mode)) snprintf(dir, sizeof dir, "%s/spo", pics);
     else snprintf(dir, sizeof dir, "screenshots");
+#endif
     mkdir(dir, 0755);
     time_t t = time(NULL); struct tm *tm = localtime(&t);
     char stamp[32]; strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", tm);
@@ -296,6 +304,18 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--state") && i + 1 < argc) load_st = argv[++i];
         else if (argv[i][0] != '-') rom_path = argv[i];
     }
+#ifdef __ANDROID__
+    {   /* the launcher activity has copied the checked ROM into the app's private storage; settings live there too */
+        static char rp[1100], cd[1100];
+        const char *priv = SDL_AndroidGetInternalStoragePath();
+        if (priv) {
+            snprintf(rp, sizeof rp, "%s/spo_usa.sfc", priv);
+            snprintf(cd, sizeof cd, "%s/config", priv);
+            setenv("SPO_CONFIG_DIR", cd, 1);
+            if (!rom_path) rom_path = rp;
+        }
+    }
+#endif
     if (list_pads) {
         if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
         input_list_pads();
@@ -365,10 +385,17 @@ int main(int argc, char **argv) {
     sram_load(srm);
     if (load_st && !state_load(load_st)) { fprintf(stderr, "cannot load state %s\n", load_st); return 1; }
 
+    SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");     /* Android: otherwise the accelerometer shows up as a "gamepad" */
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");      /* Back is a key for the menu, not "close the app" */
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     int ww = (par ? W * 8 / 7 : W) * scale, wh = H * scale;
+#ifdef __ANDROID__
+    const Uint32 win_flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE;
+#else
+    const Uint32 win_flags = SDL_WINDOW_RESIZABLE;
+#endif
     win = SDL_CreateWindow("Super Punch-Out!! (native)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       ww, wh, SDL_WINDOW_RESIZABLE);
+                                       ww, wh, win_flags);
     ren = win ? SDL_CreateRenderer(win, -1, vsync ? SDL_RENDERER_PRESENTVSYNC : 0) : NULL;
     if (!ren && win) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!win || !ren) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
@@ -388,7 +415,7 @@ int main(int argc, char **argv) {
     int audio_started = 0;
     const Uint32 frame_bytes = 534 * 4;
     long frame = 0;
-    int menu_prev = 0, rewind_was = 0;
+    int menu_prev = 0, rewind_was = 0, menu_req = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
     while (running && (frames < 0 || frame < frames)) {
@@ -400,10 +427,14 @@ int main(int argc, char **argv) {
             else if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_JOYDEVICEREMOVED) input_device_event(&e);
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) unfocused = 1;
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) unfocused = 0;
+            else if (e.type == SDL_APP_WILLENTERBACKGROUND) { if (frames < 0) sram_save(srm); unfocused = 1; }   /* Android may kill us from here */
+            else if (e.type == SDL_APP_DIDENTERFOREGROUND) unfocused = 0;
+            else if (e.type == SDL_RENDER_DEVICE_RESET || e.type == SDL_RENDER_TARGETS_RESET) apply_video();     /* the GL context was lost: textures are gone */
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 if (menu_capturing() && e.key.keysym.sym != SDLK_ESCAPE) continue;    /* the key is for the controls screen */
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: if (menu_active()) esc_pressed = 1; else running = 0; break;
+                case SDLK_AC_BACK: if (menu_active()) esc_pressed = 1; else menu_req = 1; break;   /* Android Back: the menu, never quit by accident */
                 case SDLK_p: paused = !paused; toast(paused ? "PAUSED" : "RESUMED"); break;
                 case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5:
                 case SDLK_6: case SDLK_7: case SDLK_8: case SDLK_9: {                       /* choose a save-state slot */
@@ -438,7 +469,8 @@ int main(int argc, char **argv) {
         }
         fast = input_fast_held();
         int idle = paused || (settings.pause_unfocused && unfocused);      /* nothing runs while idle */
-        int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1];   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
+        int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1] || menu_req;
+        menu_req = 0;   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
         if (mh && !menu_prev && !menu_capturing()) {
             if (menu_active()) menu_close(); else { menu_open(); if (adev) SDL_ClearQueuedAudio(adev); }
         }
@@ -507,6 +539,9 @@ int main(int argc, char **argv) {
             snprintf(title, sizeof title, "Super Punch-Out!! (native) - %.1f fps%s%s%s", (double)fps_frames * freq / (now - report), idle ? " [paused]" : "",
                      turbo_recording() ? " [REC MACRO]" : turbo_playing() ? " [MACRO]" : "", turbo_cfg.enabled ? " [TURBO]" : "");
             SDL_SetWindowTitle(win, title);
+#ifdef __ANDROID__
+            SDL_Log("%s", title);                      /* no window title on Android: adb logcat -s SDL/APP shows the frame rate */
+#endif
             report = now; fps_frames = 0;
         }
         if (!fast && frames < 0) {                     /* pace to the real console rate */
@@ -571,6 +606,10 @@ int main(int argc, char **argv) {
         double secs = (double)(SDL_GetPerformanceCounter() - t0) / freq;
         printf("%ld frames in %.2fs = %.1f fps (recomp blocks=%llu, interp steps=%llu)\n", frame, secs, frame / secs,
                recomp_blocks_run, recomp_interp_steps);
+#ifdef __ANDROID__
+        SDL_Log("BENCH %ld frames in %.2fs = %.1f fps (recomp blocks=%llu, interp steps=%llu)", frame, secs, frame / secs,
+                recomp_blocks_run, recomp_interp_steps);
+#endif
     }
     rec_end();
     if (frames < 0) sram_save(srm);                     /* only real play writes the save file; headless test runs (--frames) must not clobber it */

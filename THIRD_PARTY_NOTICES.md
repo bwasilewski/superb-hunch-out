@@ -44,6 +44,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 Linked dynamically by the desktop front end. SDL is not included in this repository. Source: <https://libsdl.org>
 
+The Android build (`tools/build_android.sh`) downloads the SDL2 2.32.10 source into `android/third_party/` (git-ignored)
+and compiles it, together with its Java classes (`org.libsdl.app.*`), into the app. The same notice applies.
+
+The Gradle wrapper in `android/gradle/wrapper/` and `android/gradlew*` was copied from SDL's `android-project`
+template. Gradle is licensed under the Apache License 2.0 (<https://gradle.org>).
+
 ```
 Simple DirectMedia Layer
 Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>

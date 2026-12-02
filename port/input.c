@@ -136,6 +136,10 @@ static SDL_JoystickID dev_id = -1;
 
 static void device_open(void) {
     if (gc || joy) return;
+#ifdef __ANDROID__
+    for (int i = 0; i < SDL_NumJoysticks(); i++)
+        SDL_Log("joystick %d: '%s' controller=%d", i, SDL_JoystickNameForIndex(i), SDL_IsGameController(i));
+#endif
     for (int i = 0; i < SDL_NumJoysticks(); i++)
         if (SDL_IsGameController(i)) {
             gc = SDL_GameControllerOpen(i);

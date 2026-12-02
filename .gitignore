@@ -18,3 +18,13 @@ src/bank_*.s
 
 # your own screenshots (F12): they contain the game's artwork, so they are never committed by accident
 /screenshots/
+
+# Android build: SDL2 is fetched by tools/build_android.sh; APKs and native libraries embed (or sit next to) ROM-derived code
+/android/third_party/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties
+*.apk
+*.aab
