@@ -4,6 +4,16 @@ apply plugin: 'com.android.application'
 // ROM-derived code at all, only the emulator core and the front end.
 def interpOnly = project.hasProperty('spoInterpOnly')
 
+// Release signing comes from the environment or -P properties, never from the repository:
+//   SPO_KEYSTORE (path to the .jks / .p12), SPO_KEYSTORE_PASSWORD, SPO_KEY_ALIAS, SPO_KEY_PASSWORD (defaults to the store password)
+// Without a keystore the release build falls back to the debug key, which is fine for sideloading but not for publishing
+// (tools/build_android.sh --release refuses to run without one).
+def prop = { String name -> project.findProperty(name) ?: System.getenv(name) }
+def releaseKeystore = prop('SPO_KEYSTORE')
+// Version: -PspoVersionName=1.2.3 -PspoVersionCode=10203 (the release workflow derives both from the git tag)
+def vName = project.findProperty('spoVersionName') ?: '0.1'
+def vCode = (project.findProperty('spoVersionCode') ?: '1') as int
+
 android {
     namespace "org.superbhunchout.spo"
     compileSdk 34
@@ -12,8 +22,8 @@ android {
         applicationId "org.superbhunchout.spo"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "0.1"
+        versionCode vCode
+        versionName vName
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_static", "-DSPO_INTERP_ONLY=" + (interpOnly ? "ON" : "OFF")
@@ -28,10 +38,20 @@ android {
             version '3.22.1'
         }
     }
+    signingConfigs {
+        release {
+            if (releaseKeystore) {
+                storeFile file(releaseKeystore)
+                storePassword prop('SPO_KEYSTORE_PASSWORD')
+                keyAlias prop('SPO_KEY_ALIAS')
+                keyPassword prop('SPO_KEY_PASSWORD') ?: prop('SPO_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug      // sideload builds only; there is no release signing key in this repo
+            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
         }
     }
     // AGP 8.1 aligns libraries inside the APK to 4 KB. Compressed, extracted libraries do not need zip alignment, so the

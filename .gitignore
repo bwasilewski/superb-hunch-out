@@ -27,3 +27,8 @@ src/bank_*.s
 /android/local.properties
 *.apk
 *.aab
+
+# release artefacts and signing keys (the release key must never be committed)
+/dist/
+*.jks
+*.keystore
