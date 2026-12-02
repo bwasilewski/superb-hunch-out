@@ -15,6 +15,10 @@ typedef enum { FILTER_NEAREST, FILTER_SMOOTH, FILTER_SHARP, FILTER_SCANLINES, FI
 typedef struct { int filter, widescreen, integer_scale, rewind, fast_forward, pause_unfocused; } Settings;   /* rewind: seconds of history, 0 = off */
 extern Settings settings;
 
+/* >= 0 while the front end has switched widescreen off by itself (portrait view): the value to write to the file
+   instead, so the automatic change never overwrites the user's own choice. -1 otherwise. */
+extern int settings_wide_override;
+
 void settings_init(const char *path);      /* defaults, then the file (NULL = standard location) */
 void settings_save(void);
 const char *filter_name(int f);

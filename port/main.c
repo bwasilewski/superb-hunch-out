@@ -43,10 +43,10 @@ static SDL_Renderer *ren;
 static SDL_Texture *tex, *otex;
 static int W, par, scale, fullscreen, wide_extra;
 static int last_w, cur_k;
-static int narrow_view;          /* portrait with touch controls: the picture is shown in 4:3 whatever the widescreen setting says */
+static int in_portrait;          /* a tall window with touch controls: widescreen is switched off while it lasts */
 
 static void apply_video(void) {
-    ppu_wide_extra = settings.widescreen && !narrow_view ? wide_extra : 0;
+    ppu_wide_extra = settings.widescreen ? wide_extra : 0;
     W = ppu_line_width();
     cur_k = filter_factor(settings.filter);
     if (tex) SDL_DestroyTexture(tex);
@@ -432,10 +432,18 @@ int main(int argc, char **argv) {
         SDL_Event e;
         int esc_pressed = 0;
         { int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh); touch_set_size(ow, oh); }
-        {   /* a tall window with touch controls: a wide picture would be tiny, so use the original 4:3 until it turns sideways again */
+        {   /* A tall window with touch controls: a wide picture would be tiny, so widescreen goes off (at start too) and comes back
+               when the window turns sideways, unless the user turned it on themselves in the meantime. */
             int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
-            int nv = ow < oh && touch_active_layout();
-            if (nv != narrow_view) { narrow_view = nv; apply_video(); if (paused || menu_active()) redraw_last_frame(); }
+            int tall = ow < oh && touch_active_layout();
+            if (tall && !in_portrait) {
+                in_portrait = 1;
+                if (settings.widescreen) { settings_wide_override = 1; settings.widescreen = 0; apply_video(); if (paused || menu_active()) redraw_last_frame(); }
+            } else if (!tall && in_portrait) {
+                in_portrait = 0;
+                if (settings_wide_override == 1 && !settings.widescreen) { settings.widescreen = 1; apply_video(); if (paused || menu_active()) redraw_last_frame(); }
+                settings_wide_override = -1;
+            } else if (in_portrait && settings.widescreen) settings_wide_override = -1;      /* the user chose widescreen here */
         }
         update_dst();
         while (SDL_PollEvent(&e)) {

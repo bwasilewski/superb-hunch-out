@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 Settings settings = { FILTER_SHARP, 1, 0, 20, 4, 0 };
+int settings_wide_override = -1;
 static char cfg_file[1024];
 
 static const char *names[FILTER_COUNT] = { "nearest", "smooth", "sharp", "scanlines", "crt" };
@@ -79,7 +80,7 @@ void settings_save(void) {
                "# rewind: seconds of history to keep (0 = off)\n"
                "# fast_forward: speed while the button is held (2, 4 or 8)\n"
                "filter = %s\nwidescreen = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\n",
-            filter_name(settings.filter), settings.widescreen ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind,
+            filter_name(settings.filter), (settings.widescreen || settings_wide_override == 1) ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind,
             settings.fast_forward, settings.pause_unfocused ? "on" : "off");
     fclose(f);
 }
