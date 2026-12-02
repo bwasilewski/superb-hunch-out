@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "input.h"
 #include <ctype.h>
 #include <stdlib.h>
@@ -125,10 +126,7 @@ static int parse_cfg(char *text, const char *what) {
 }
 
 static void default_path(char *out, size_t n) {
-    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-    if (x && *x) snprintf(out, n, "%s/spo/input.cfg", x);
-    else if (h && *h) snprintf(out, n, "%s/.config/spo/input.cfg", h);
-    else snprintf(out, n, "input.cfg");
+    platform_config_path(out, n, "input.cfg");
 }
 
 static char cfg_used[1024];

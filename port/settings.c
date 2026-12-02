@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "settings.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -28,12 +29,7 @@ static int parse_bool(const char *v, int *out) {
 
 void settings_init(const char *path) {
     if (path) snprintf(cfg_file, sizeof cfg_file, "%s", path);
-    else {
-        const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-        if (x && *x) snprintf(cfg_file, sizeof cfg_file, "%s/spo/video.cfg", x);
-        else if (h && *h) snprintf(cfg_file, sizeof cfg_file, "%s/.config/spo/video.cfg", h);
-        else snprintf(cfg_file, sizeof cfg_file, "video.cfg");
-    }
+    else platform_config_path(cfg_file, sizeof cfg_file, "video.cfg");
     FILE *f = fopen(cfg_file, "r");
     if (!f) return;
     char line[256]; int ln = 0;

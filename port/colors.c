@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "colors.h"
 #include "ppu.h"
 #include <ctype.h>
@@ -49,10 +50,7 @@ static void set(int which, const char *spec, const char *where) {
 }
 
 static void default_path(char *out, size_t n) {
-    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-    if (x && *x) snprintf(out, n, "%s/spo/colors.cfg", x);
-    else if (h && *h) snprintf(out, n, "%s/.config/spo/colors.cfg", h);
-    else snprintf(out, n, "colors.cfg");
+    platform_config_path(out, n, "colors.cfg");
 }
 
 static void mkdirs(const char *dir) {              /* mkdir -p */

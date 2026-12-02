@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "audio.h"
 #include "dsp.h"
 #include <ctype.h>
@@ -35,12 +36,7 @@ void audio_apply(void) {
 
 void audio_init(const char *path) {
     if (path) snprintf(cfg_file, sizeof cfg_file, "%s", path);
-    else {
-        const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-        if (x && *x) snprintf(cfg_file, sizeof cfg_file, "%s/spo/audio.cfg", x);
-        else if (h && *h) snprintf(cfg_file, sizeof cfg_file, "%s/.config/spo/audio.cfg", h);
-        else snprintf(cfg_file, sizeof cfg_file, "audio.cfg");
-    }
+    else platform_config_path(cfg_file, sizeof cfg_file, "audio.cfg");
     FILE *f = fopen(cfg_file, "r");
     if (f) {
         char line[256]; int ln = 0;

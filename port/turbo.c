@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "turbo.h"
 #include <ctype.h>
 #include <stdarg.h>
@@ -107,12 +108,7 @@ static int parse_bool(const char *v, int *out) {
 static char line[70000];
 void turbo_init(const char *path) {
     if (path) snprintf(cfg_file, sizeof cfg_file, "%s", path);
-    else {
-        const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-        if (x && *x) snprintf(cfg_file, sizeof cfg_file, "%s/spo/turbo.cfg", x);
-        else if (h && *h) snprintf(cfg_file, sizeof cfg_file, "%s/.config/spo/turbo.cfg", h);
-        else snprintf(cfg_file, sizeof cfg_file, "turbo.cfg");
-    }
+    else platform_config_path(cfg_file, sizeof cfg_file, "turbo.cfg");
     turbo_cfg = (TurboCfg){ 0, 3, Y | B }; macro_n = 0; turbo_reset(); prev_toggle = prev_rec = prev_play = 0; msg_set = 0;
     FILE *f = fopen(cfg_file, "r");
     if (!f) return;

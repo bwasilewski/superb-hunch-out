@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "hooks.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -41,12 +42,7 @@ static int parse_bool(const char *v, int *out) {
 
 void hooks_init(const char *path) {
     if (path) snprintf(cfg_file, sizeof cfg_file, "%s", path);
-    else {
-        const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-        if (x && *x) snprintf(cfg_file, sizeof cfg_file, "%s/spo/cheats.cfg", x);
-        else if (h && *h) snprintf(cfg_file, sizeof cfg_file, "%s/.config/spo/cheats.cfg", h);
-        else snprintf(cfg_file, sizeof cfg_file, "cheats.cfg");
-    }
+    else platform_config_path(cfg_file, sizeof cfg_file, "cheats.cfg");
     memset(&cheats, 0, sizeof cheats); nram = 0;
     FILE *f = fopen(cfg_file, "r");
     if (!f) return;
