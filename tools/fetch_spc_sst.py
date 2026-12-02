@@ -1,3 +1,4 @@
+# Pinned to a commit of the SingleStepTests repository (see tools/fetch_sst.py): upstream changes cannot silently alter the tests.
 #!/usr/bin/env python3
 """Fetch a sample of SingleStepTests/spc700 vectors and convert them to a simple text format."""
 import json, sys, urllib.request, os, concurrent.futures as cf
@@ -7,7 +8,7 @@ def work(i):
     n = f"{i:02x}"
     dst = os.path.join(out, n + ".txt")
     if os.path.exists(dst): return n, 0
-    req = urllib.request.Request(f"https://raw.githubusercontent.com/SingleStepTests/spc700/main/v1/{n}.json", headers={"Range": "bytes=0-250000"})
+    req = urllib.request.Request(f"https://raw.githubusercontent.com/SingleStepTests/spc700/67d15f492b2740964abd4efd1229e0ec9c342228/v1/{n}.json", headers={"Range": "bytes=0-250000"})
     try: data = urllib.request.urlopen(req, timeout=60).read().decode()
     except Exception: return n, -1
     cut = data.rfind('},{"name"')

@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
         c.read = rd; c.write = wr;
         while (fgets(line, sizeof line, f)) {
             if (line[0] != 'T') continue;
-            strncpy(name, line + 2, sizeof name - 1); name[strcspn(name, "\n")] = 0;
+            snprintf(name, sizeof name, "%.*s", (int)sizeof name - 1, line + 2); name[strcspn(name, "\n")] = 0;
             unsigned pc, s, p, a, x, y, db, d, pb, e;
             fgets(line, sizeof line, f);
             sscanf(line + 2, "%u %u %u %u %u %u %u %u %u %u", &pc, &s, &p, &a, &x, &y, &db, &d, &pb, &e);

@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'      # weekly, so the downloaded test vectors and toolchain are exercised even when nothing changes
+
+jobs:
+  offline:
+    # No ROM and no generated code here (both are the user's own): the emulator core, the 65816 / SPC700 conformance vectors
+    # (pinned to a commit) and the front end's tests that need neither.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - name: Build the emulator core and the headless runner
+        run: make -C emu
+      - name: Tests
+        run: make test
+        env:
+          CFLAGS: -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Werror
+      - name: Front end builds with the interpreter only (no recompiled blocks)
+        run: make -C port CFLAGS="-O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -DSPO_NO_GEN -Werror" ../build/port/spo

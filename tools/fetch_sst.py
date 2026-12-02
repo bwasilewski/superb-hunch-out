@@ -1,3 +1,5 @@
+# The vectors are pinned to a commit of the SingleStepTests repository, so a change upstream cannot silently change what the
+# conformance tests check. To update: look up the new commit, change the hash below, delete build/emu/sst and rerun the test.
 import json, sys, urllib.request, os, concurrent.futures as cf
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
@@ -5,7 +7,7 @@ names = [f"{i:02x}.{m}" for i in range(256) for m in "en"]
 def work(n):
     dst = os.path.join(out, n + ".txt")
     if os.path.exists(dst): return n, 0
-    req = urllib.request.Request(f"https://raw.githubusercontent.com/SingleStepTests/65816/main/v1/{n}.json", headers={"Range": "bytes=0-300000"})
+    req = urllib.request.Request(f"https://raw.githubusercontent.com/SingleStepTests/65816/307c63f5673c8c6b861c52f71ddb89212a227480/v1/{n}.json", headers={"Range": "bytes=0-300000"})
     try:
         data = urllib.request.urlopen(req, timeout=60).read().decode()
     except Exception as e:

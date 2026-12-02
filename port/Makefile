@@ -24,51 +24,10 @@ $(OBJ)/emu_%.o: $(EMU)/%.c
 $(OBJ)/runner_r.o: $(EMU)/runner.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -DUSE_RECOMP -MMD -MP -c -o $@ $<
-$(OBJ)/main.o: main.c
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/input.o: input.c
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/colors.o: colors.c
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
-$(OBJ)/menu.o: menu.c font5x7.h
+# one rule for every front-end object (SDL's and the emulator's include paths are harmless where unused)
+$(OBJ)/%.o: %.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
-$(OBJ)/settings.o: settings.c
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/audio.o: audio.c audio.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -I$(EMU) -MMD -MP -c -o $@ $<
-$(OBJ)/hooks.o: hooks.c hooks.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/turbo.o: turbo.c turbo.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/filter.o: filter.c
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/rewind.o: rewind.c rewind.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/touch.o: touch.c touch.h font5x7.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/fio.o: fio.c fio.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/sha1.o: sha1.c sha1.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/png.o: png.c png.h
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-$(OBJ)/runtime.o: runtime.c
-	@mkdir -p $(OBJ)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/gen_%.o: gen/%.c
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -149,3 +108,7 @@ $(BUILD)/touch_test: tests/touch_test.c touch.c touch.h font5x7.h
 test-touch: $(BUILD)/touch_test
 	SDL_VIDEODRIVER=dummy $(BUILD)/touch_test
 .PHONY: test-touch
+
+# everything that can run here: the tests that need the ROM or the downloaded vectors skip or are separate targets
+test-all: test-input test-turbo test-fio test-core test-touch test-rewind test-audio test-hooks fuzz
+.PHONY: test-all
