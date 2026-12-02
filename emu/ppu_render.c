@@ -1,6 +1,6 @@
-/* Scanline renderer: BG modes 0-3 (no offset-per-tile), sprites, brightness.
- * TODO: windows, colour math, mosaic, mode 4-7, hi-res/interlace, sprite
- * per-scanline tile limit. */
+/* Scanline renderer: BG modes 0-3 (no offset-per-tile), sprites, windows, colour math, brightness.
+ * Not implemented, because this game doesn't use them: mosaic, modes 4-7 (incl. Mode 7), hi-res / interlace, the
+ * per-scanline sprite tile limit. */
 #include "ppu.h"
 #include <string.h>
 
