@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "turbo.h"
+#include "fio.h"
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -94,16 +95,8 @@ void turbo_macro_clear(void) { macro_n = 0; playing = 0; turbo_save(); }
 
 /* ---------------------------------------------------------------- config file */
 
-static void trim(char *s) {
-    char *p = s; while (isspace((unsigned char)*p)) p++;
-    memmove(s, p, strlen(p) + 1);
-    for (size_t n = strlen(s); n && isspace((unsigned char)s[n - 1]); ) s[--n] = 0;
-}
-static int parse_bool(const char *v, int *out) {
-    if (!strcasecmp(v, "on") || !strcasecmp(v, "yes") || !strcasecmp(v, "true") || !strcmp(v, "1")) { *out = 1; return 1; }
-    if (!strcasecmp(v, "off") || !strcasecmp(v, "no") || !strcasecmp(v, "false") || !strcmp(v, "0")) { *out = 0; return 1; }
-    return 0;
-}
+#define trim fio_trim
+#define parse_bool fio_parse_bool
 
 static char line[70000];
 void turbo_init(const char *path) {
@@ -152,18 +145,9 @@ void turbo_init(const char *path) {
     fclose(f);
 }
 
-static void mkdirs(const char *dir) {
-    char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", dir);
-    for (char *q = tmp + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
-    mkdir(tmp, 0755);
-}
-
 void turbo_save(void) {
     if (!cfg_file[0]) return;
-    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_file);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl != dir) { *sl = 0; mkdirs(dir); }
-    FILE *f = fopen(cfg_file, "w");
+    FILE *f = fio_create(cfg_file);
     if (!f) { fprintf(stderr, "turbo: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Turbo and macro (also changeable in the F1 menu and with the turbo / macro_rec / macro_play keys).\n"
                "# Using these marks a session as assisted.\n"
@@ -179,5 +163,5 @@ void turbo_save(void) {
         for (int i = 0; i < macro_n; ) { int j = i; while (j < macro_n && macro[j] == macro[i]) j++; fprintf(f, " %04X*%d", macro[i], j - i); i = j; }
         fprintf(f, "\n");
     }
-    fclose(f);
+    if (!fio_commit(f, cfg_file)) fprintf(stderr, "turbo: cannot write %s\n", cfg_file);
 }

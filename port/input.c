@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "input.h"
+#include "fio.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,11 +62,7 @@ static const char *default_cfg =
 #define JOY_HAT_LEFT 1002
 #define JOY_HAT_RIGHT 1003
 
-static void trim(char *s) {
-    char *p = s; while (isspace((unsigned char)*p)) p++;
-    memmove(s, p, strlen(p) + 1);
-    for (size_t n = strlen(s); n && isspace((unsigned char)s[n - 1]); ) s[--n] = 0;
-}
+#define trim fio_trim
 static void lower(char *s) { for (; *s; s++) *s = (char)tolower((unsigned char)*s); }
 
 static int parse_binding(const char *tok, Binding *out) {
@@ -162,13 +159,11 @@ int input_init(const char *path) {
     int loaded = 0;
     if (!p) { default_path(def, sizeof def); p = def; }
     snprintf(cfg_used, sizeof cfg_used, "%s", p);
-    FILE *f = fopen(p, "rb");
-    if (f) {
-        fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
-        char *t = malloc(n + 1);
-        if (t && fread(t, 1, n, f) == (size_t)n) { t[n] = 0; parse_cfg(t, p); loaded = 1; }
-        free(t); fclose(f);
-        if (loaded) fprintf(stderr, "input: loaded %s\n", p);
+    size_t n; char *t = (char *)fio_read_all(p, &n);
+    if (t) {
+        parse_cfg(t, p); loaded = 1;
+        free(t);
+        fprintf(stderr, "input: loaded %s\n", p);
     } else if (path) {
         fprintf(stderr, "input: cannot read %s (using defaults)\n", path);
     }
@@ -335,14 +330,7 @@ static void binding_text(Binding b, char *out, size_t n) {
 
 static void save_config(void) {
     if (!cfg_used[0]) return;
-    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_used);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl != dir) {
-        *sl = 0;
-        for (char *q = dir + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(dir, 0755); *q = '/'; }
-        mkdir(dir, 0755);
-    }
-    FILE *f = fopen(cfg_used, "w");
+    FILE *f = fio_create(cfg_used);
     if (!f) { fprintf(stderr, "input: cannot write %s\n", cfg_used); return; }
     fprintf(f, "# Super Punch-Out!! input bindings (written by the in-game controls screen).\n"
                "# See build/port/spo --dump-input-config for the full list of names.\n\n");
@@ -352,7 +340,7 @@ static void save_config(void) {
         for (int j = 0; j < l->n; j++) { char t[64]; binding_text(l->b[j], t, sizeof t); fprintf(f, "%s%s", j ? ", " : "", t); }
         fprintf(f, "\n");
     }
-    fclose(f);
+    if (!fio_commit(f, cfg_used)) fprintf(stderr, "input: cannot write %s\n", cfg_used);
 }
 
 void input_binding_summary(int i, char *key, size_t nk, char *pad, size_t np) {

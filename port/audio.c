@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "audio.h"
+#include "fio.h"
 #include "dsp.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -23,11 +24,7 @@ static int parse_name(const char *v, const char *const *names, int n) {
     for (int i = 0; i < n; i++) if (!strcasecmp(v, names[i])) return i;
     return -1;
 }
-static void trim(char *s) {
-    char *p = s; while (isspace((unsigned char)*p)) p++;
-    memmove(s, p, strlen(p) + 1);
-    for (size_t n = strlen(s); n && isspace((unsigned char)s[n - 1]); ) s[--n] = 0;
-}
+#define trim fio_trim
 
 void audio_apply(void) {
     dsp_interp_mode = audio_cfg.interp;
@@ -72,17 +69,8 @@ void audio_init(const char *path) {
     audio_apply();
 }
 
-static void mkdirs(const char *dir) {
-    char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", dir);
-    for (char *q = tmp + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
-    mkdir(tmp, 0755);
-}
-
 void audio_save(void) {
-    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_file);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl != dir) { *sl = 0; mkdirs(dir); }
-    FILE *f = fopen(cfg_file, "w");
+    FILE *f = fio_create(cfg_file);
     if (!f) { fprintf(stderr, "audio: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Audio settings (also changeable in the F1 menu).\n"
                "# volume: 0-100\n"
@@ -92,7 +80,7 @@ void audio_save(void) {
                "# mute_voices: hex mask of the eight DSP voices to silence (debugging)\n"
                "volume = %d\ninterpolation = %s\nlowpass = %s\nstereo_width = %d\nmute_voices = %02X\n",
             audio_cfg.volume, interp_names[audio_cfg.interp], lowpass_names[audio_cfg.lowpass], audio_cfg.width, audio_cfg.mute_voices & 0xFF);
-    fclose(f);
+    if (!fio_commit(f, cfg_file)) fprintf(stderr, "audio: cannot write %s\n", cfg_file);
 }
 
 static int lp_state[2];

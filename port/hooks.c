@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "hooks.h"
+#include "fio.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,16 +30,8 @@ void hooks_frame(uint8_t *w, int bgmode) {
     if (cheats.custom_ram) for (int i = 0; i < nram; i++) w[ram[i].addr] = (uint8_t)ram[i].value;
 }
 
-static void trim(char *s) {
-    char *p = s; while (isspace((unsigned char)*p)) p++;
-    memmove(s, p, strlen(p) + 1);
-    for (size_t n = strlen(s); n && isspace((unsigned char)s[n - 1]); ) s[--n] = 0;
-}
-static int parse_bool(const char *v, int *out) {
-    if (!strcasecmp(v, "on") || !strcasecmp(v, "yes") || !strcasecmp(v, "true") || !strcmp(v, "1")) { *out = 1; return 1; }
-    if (!strcasecmp(v, "off") || !strcasecmp(v, "no") || !strcasecmp(v, "false") || !strcmp(v, "0")) { *out = 0; return 1; }
-    return 0;
-}
+#define trim fio_trim
+#define parse_bool fio_parse_bool
 
 void hooks_init(const char *path) {
     if (path) snprintf(cfg_file, sizeof cfg_file, "%s", path);
@@ -73,17 +66,8 @@ void hooks_init(const char *path) {
     fclose(f);
 }
 
-static void mkdirs(const char *dir) {
-    char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", dir);
-    for (char *q = tmp + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
-    mkdir(tmp, 0755);
-}
-
 void hooks_save(void) {
-    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_file);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl != dir) { *sl = 0; mkdirs(dir); }
-    FILE *f = fopen(cfg_file, "w");
+    FILE *f = fio_create(cfg_file);
     if (!f) { fprintf(stderr, "cheats: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Cheats (also changeable in the F1 menu). Using any of these marks a session as assisted.\n"
                "# infinite_stamina: keeps your stamina full during a fight\n"
@@ -91,5 +75,5 @@ void hooks_save(void) {
                "#      e.g.  ram = 089C:FF\n"
                "infinite_stamina = %s\ncustom_ram = %s\n", cheats.infinite_stamina ? "on" : "off", cheats.custom_ram ? "on" : "off");
     for (int i = 0; i < nram; i++) fprintf(f, "ram = %04X:%02X\n", ram[i].addr, ram[i].value);
-    fclose(f);
+    if (!fio_commit(f, cfg_file)) fprintf(stderr, "cheats: cannot write %s\n", cfg_file);
 }

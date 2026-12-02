@@ -22,6 +22,7 @@
 #include "rewind.h"
 #include "png.h"
 #include "touch.h"
+#include "fio.h"
 #include <stdarg.h>
 #include <math.h>
 #include <time.h>
@@ -84,15 +85,7 @@ static void present_picture(void) {
     SDL_UpdateTexture(tex, NULL, src, W * cur_k * 4);
 }
 
-static uint8_t *load_file(const char *path, size_t *n) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END); *n = ftell(f); fseek(f, 0, SEEK_SET);
-    uint8_t *b = malloc(*n);
-    if (fread(b, 1, *n, f) != *n) { free(b); fclose(f); return NULL; }
-    fclose(f);
-    return b;
-}
+static uint8_t *load_file(const char *path, size_t *n) { return fio_read_all(path, n); }
 
 static void sidecar(char *out, size_t n, const char *rom, const char *ext) {
     snprintf(out, n, "%s", rom);
@@ -101,23 +94,31 @@ static void sidecar(char *out, size_t n, const char *rom, const char *ext) {
     strncat(out, ext, n - strlen(out) - 1);
 }
 
+static uint8_t sram_saved[0x2000];
+static int sram_saved_valid;
 static void sram_load(const char *path) {
     size_t n; uint8_t *d = load_file(path, &n);
-    if (d) { memcpy(snes.sram, d, n < 0x2000 ? n : 0x2000); free(d); }
+    if (d) { memcpy(snes.sram, d, n < 0x2000 ? n : 0x2000); free(d); memcpy(sram_saved, snes.sram, sizeof sram_saved); sram_saved_valid = 1; }
 }
+/* The battery save, written whenever it has changed (checked every few seconds) and on the way out, so a crash or a kill
+   loses at most a few seconds of progress. The write is atomic: the old file stays whole if it is interrupted. */
 static void sram_save(const char *path) {
-    FILE *f = fopen(path, "wb");
-    if (f) { fwrite(snes.sram, 1, 0x2000, f); fclose(f); }
+    if (sram_saved_valid && !memcmp(sram_saved, snes.sram, sizeof sram_saved)) return;
+    FILE *f = fio_create(path);
+    if (!f) { fprintf(stderr, "cannot write %s\n", path); return; }
+    fwrite(snes.sram, 1, 0x2000, f);
+    if (fio_commit(f, path)) { memcpy(sram_saved, snes.sram, sizeof sram_saved); sram_saved_valid = 1; }
+    else fprintf(stderr, "cannot write %s\n", path);
 }
 
 /* States are raw copies of the machine; host pointers are re-established on load. */
 static void state_save(const char *path) {
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
+    FILE *f = fio_create(path);
+    if (!f) { fprintf(stderr, "cannot write %s\n", path); return; }
     fwrite("SPOSTATE", 1, 8, f);
     uint32_t sz = sizeof snes; fwrite(&sz, 4, 1, f);
     fwrite(&snes, sizeof snes, 1, f);
-    fclose(f);
+    if (!fio_commit(f, path)) fprintf(stderr, "cannot write %s\n", path);
 }
 /* Copy a machine image into 'snes', keeping this process's host pointers. */
 static void restore_from(const Snes *src, const Snes *keep) {
@@ -424,7 +425,7 @@ int main(int argc, char **argv) {
     }
     int audio_started = 0;
     const Uint32 frame_bytes = 534 * 4;
-    long frame = 0;
+    long frame = 0, sram_checked = 0;
     int menu_prev = 0, rewind_was = 0, menu_req = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
@@ -539,6 +540,7 @@ int main(int argc, char **argv) {
             }
         }
         rewind_was = rewinding;
+        if (frames < 0 && frame - sram_checked >= 300) { sram_checked = frame; sram_save(srm); }     /* every ~5 s of play, only if it changed */
         present_picture();
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, &dst);

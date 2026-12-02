@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(OBJ)/touch.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(OBJ)/touch.o $(OBJ)/fio.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -57,6 +57,9 @@ $(OBJ)/rewind.o: rewind.c rewind.h
 $(OBJ)/touch.o: touch.c touch.h font5x7.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -MMD -MP -c -o $@ $<
+$(OBJ)/fio.o: fio.c fio.h
+	@mkdir -p $(OBJ)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 $(OBJ)/png.o: png.c png.h
 	@mkdir -p $(OBJ)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -81,9 +84,9 @@ clean:
 -include $(wildcard $(OBJ)/*.d)
 
 # unit test of the controls rebinding logic (fake keyboard, no window)
-$(BUILD)/input_capture_test: tests/input_capture_test.c input.c input.h
+$(BUILD)/input_capture_test: tests/input_capture_test.c input.c input.h fio.c fio.h
 	@mkdir -p $(BUILD)
-	$(CC) -Wall -I. $(SDL_CFLAGS) -o $@ tests/input_capture_test.c $(SDL_LIBS)
+	$(CC) -Wall -I. $(SDL_CFLAGS) -o $@ tests/input_capture_test.c fio.c $(SDL_LIBS)
 test-input: $(BUILD)/input_capture_test
 	$(BUILD)/input_capture_test
 .PHONY: test-input
@@ -97,25 +100,25 @@ test-rewind: $(BUILD)/rewind_test
 .PHONY: test-rewind
 
 # audio options test: volume/width/low-pass maths and the interpolation modes against the real emulator (skips if the ROM is missing)
-$(BUILD)/audio_test: tests/audio_test.c audio.c audio.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
+$(BUILD)/audio_test: tests/audio_test.c audio.c audio.h fio.c fio.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
 	@mkdir -p $(BUILD)
-	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/audio_test.c audio.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
+	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/audio_test.c audio.c fio.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
 test-audio: $(BUILD)/audio_test
 	$(BUILD)/audio_test ../baserom/spo_usa.sfc
 .PHONY: test-audio
 
 # cheats / hooks test: config parsing, and infinite stamina against the real emulator (skips if the ROM is missing)
-$(BUILD)/hooks_test: tests/hooks_test.c hooks.c hooks.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
+$(BUILD)/hooks_test: tests/hooks_test.c hooks.c hooks.h fio.c fio.h $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c
 	@mkdir -p $(BUILD)
-	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/hooks_test.c hooks.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
+	$(CC) -O2 -Wall -Wno-unused-function -I. -I$(EMU) -o $@ tests/hooks_test.c hooks.c fio.c $(EMU)/cpu.c $(EMU)/spc700.c $(EMU)/dsp.c $(EMU)/snes.c $(EMU)/ppu.c $(EMU)/ppu_render.c -lm
 test-hooks: $(BUILD)/hooks_test
 	$(BUILD)/hooks_test ../baserom/spo_usa.sfc
 .PHONY: test-hooks
 
 # turbo and macro logic test (no SDL, no ROM)
-$(BUILD)/turbo_test: tests/turbo_test.c turbo.c turbo.h
+$(BUILD)/turbo_test: tests/turbo_test.c turbo.c turbo.h fio.c fio.h
 	@mkdir -p $(BUILD)
-	$(CC) -O1 -Wall -Wextra -Wno-unused-parameter -I. -o $@ tests/turbo_test.c turbo.c
+	$(CC) -O1 -Wall -Wextra -Wno-unused-parameter -I. -o $@ tests/turbo_test.c turbo.c fio.c
 test-turbo: $(BUILD)/turbo_test
 	$(BUILD)/turbo_test
 .PHONY: test-turbo

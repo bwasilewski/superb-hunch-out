@@ -204,7 +204,13 @@ edit them by hand. Each one has a command-line override. Set `SPO_CONFIG_DIR` to
 Next to your ROM the game writes `<rom>.srm` (battery save), `<rom>.state` (slot 1) and `<rom>.N.state` (slots 2-9).
 Screenshots go to `~/Pictures/spo`, or `./screenshots` if that folder doesn't exist.
 
-> Save states hold raw emulated memory, which includes game data. They are git-ignored. Don't share them.
+The battery save is written when it changes (checked every few seconds), when the app goes to the background and on
+quit. Every file the game writes (saves, states, settings) is written to a temporary file and then renamed into place,
+so a crash or a kill can't leave a half-written one.
+
+> Save states hold raw emulated memory, which includes game data. They are git-ignored. Don't share them. A state only
+> loads in the build that wrote it (same machine layout, so not between desktop and Android); it is checked before it is
+> accepted, and a damaged or foreign file is refused without touching the running game.
 
 Examples:
 

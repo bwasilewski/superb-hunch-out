@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "settings.h"
+#include "fio.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,16 +18,8 @@ int filter_parse(const char *name) {
     return -1;
 }
 
-static void trim(char *s) {
-    char *p = s; while (isspace((unsigned char)*p)) p++;
-    memmove(s, p, strlen(p) + 1);
-    for (size_t n = strlen(s); n && isspace((unsigned char)s[n - 1]); ) s[--n] = 0;
-}
-static int parse_bool(const char *v, int *out) {
-    if (!strcasecmp(v, "on") || !strcasecmp(v, "yes") || !strcasecmp(v, "true") || !strcmp(v, "1")) { *out = 1; return 1; }
-    if (!strcasecmp(v, "off") || !strcasecmp(v, "no") || !strcasecmp(v, "false") || !strcmp(v, "0")) { *out = 0; return 1; }
-    return 0;
-}
+#define trim fio_trim
+#define parse_bool fio_parse_bool
 
 void settings_init(const char *path) {
     if (path) snprintf(cfg_file, sizeof cfg_file, "%s", path);
@@ -63,17 +56,8 @@ void settings_init(const char *path) {
     fclose(f);
 }
 
-static void mkdirs(const char *dir) {
-    char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", dir);
-    for (char *q = tmp + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
-    mkdir(tmp, 0755);
-}
-
 void settings_save(void) {
-    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_file);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl != dir) { *sl = 0; mkdirs(dir); }
-    FILE *f = fopen(cfg_file, "w");
+    FILE *f = fio_create(cfg_file);
     if (!f) { fprintf(stderr, "settings: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Video settings (also changeable in the F1 menu).\n"
                "# filter: nearest | smooth | sharp | scanlines | crt\n"
@@ -82,5 +66,5 @@ void settings_save(void) {
                "filter = %s\nwidescreen = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\n",
             filter_name(settings.filter), (settings.widescreen || settings_wide_override == 1) ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind,
             settings.fast_forward, settings.pause_unfocused ? "on" : "off");
-    fclose(f);
+    if (!fio_commit(f, cfg_file)) fprintf(stderr, "settings: cannot write %s\n", cfg_file);
 }

@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "colors.h"
+#include "fio.h"
 #include "ppu.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -53,23 +54,13 @@ static void default_path(char *out, size_t n) {
     platform_config_path(out, n, "colors.cfg");
 }
 
-static void mkdirs(const char *dir) {              /* mkdir -p */
-    char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", dir);
-    for (char *q = tmp + 1; *q; q++)
-        if (*q == '/') { *q = 0; mkdir(tmp, 0755); *q = '/'; }
-    mkdir(tmp, 0755);
-}
-
 static void save(void) {
-    char dir[1024]; snprintf(dir, sizeof dir, "%s", cfg_file);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl != dir) { *sl = 0; mkdirs(dir); }
-    FILE *f = fopen(cfg_file, "w");
+    FILE *f = fio_create(cfg_file);
     if (!f) { fprintf(stderr, "colors: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Player colours. Values: original, a preset name, or RRGGBB.\n# presets:");
     for (int i = 0; i < NPRE; i++) fprintf(f, " %s", presets[i].name);
     fprintf(f, "\ngloves = %s\nshorts = %s\n", cur_name[0], cur_name[1]);
-    fclose(f);
+    if (!fio_commit(f, cfg_file)) fprintf(stderr, "colors: cannot write %s\n", cfg_file);
 }
 
 void colors_list_presets(void) {
