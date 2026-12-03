@@ -20,17 +20,21 @@ int main(int argc, char **argv) {
             if (line[0] != 'T') continue;
             snprintf(name, sizeof name, "%.*s", (int)strcspn(line + 2, "\n"), line + 2);
             unsigned pc, a, x, y, sp, psw;
-            if (!fgets(line, sizeof line, f)) break; sscanf(line + 2, "%u %u %u %u %u %u", &pc, &a, &x, &y, &sp, &psw);
+            if (!fgets(line, sizeof line, f)) break;
+            sscanf(line + 2, "%u %u %u %u %u %u", &pc, &a, &x, &y, &sp, &psw);
             memset(mem, 0, sizeof mem);
-            if (!fgets(line, sizeof line, f)) break; set_ram(line + 2);
+            if (!fgets(line, sizeof line, f)) break;
+            set_ram(line + 2);
             s.pc = pc; s.a = a; s.x = x; s.y = y; s.sp = sp; s.psw = psw; s.stopped = s.sleeping = false; s.cycles = 0;
             int cy = spc_step(&s);
             unsigned fpc, fa, fx, fy, fsp, fpsw;
-            if (!fgets(line, sizeof line, f)) break; sscanf(line + 2, "%u %u %u %u %u %u", &fpc, &fa, &fx, &fy, &fsp, &fpsw);
             if (!fgets(line, sizeof line, f)) break;
-            char ramline[1 << 14]; snprintf(ramline, sizeof ramline, "%s", line + 2);
+            sscanf(line + 2, "%u %u %u %u %u %u", &fpc, &fa, &fx, &fy, &fsp, &fpsw);
+            if (!fgets(line, sizeof line, f)) break;
+            char ramline[1 << 14]; snprintf(ramline, sizeof ramline, "%.*s", (int)sizeof ramline - 1, line + 2);
             unsigned want_cy = 0;
-            if (!fgets(line, sizeof line, f)) break; sscanf(line + 2, "%u", &want_cy);
+            if (!fgets(line, sizeof line, f)) break;
+            sscanf(line + 2, "%u", &want_cy);
             int ok = s.pc == fpc && s.a == fa && s.x == fx && s.y == fy && s.sp == fsp && s.psw == fpsw && (unsigned)cy == want_cy;
             char why[200] = "";
             if (!ok) snprintf(why, sizeof why, "pc %04X/%04X a %02X/%02X x %02X/%02X y %02X/%02X sp %02X/%02X psw %02X/%02X cyc %d/%u",

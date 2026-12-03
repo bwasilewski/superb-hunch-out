@@ -7,7 +7,7 @@ static const Uint8 *fake_kbd(int *n) { if (n) *n = SDL_NUM_SCANCODES; return fak
 /* Tests the rebinding logic in input.c against a fake keyboard (no window or real input needed). */
 int main(void){
   const char *cfg="/tmp/spo_input_test/cap/sub/input.cfg";
-  system("rm -rf /tmp/spo_input_test");
+  if (system("rm -rf /tmp/spo_input_test")) {}
   input_init(cfg);
   char k[48],p[48];
   input_binding_summary(4,k,sizeof k,p,sizeof p); printf("B before: key=[%s] pad=[%s]\n",k,p); fflush(stdout);
@@ -36,7 +36,7 @@ int main(void){
   input_capture_begin(); fake[SDL_SCANCODE_E]=1; assert(input_capture_poll(2,1)==1); fake[SDL_SCANCODE_E]=0;   /* adding the same key again changes nothing */
   input_binding_summary(2,k,sizeof k,p,sizeof p); assert(!strcmp(k,"Left/Q/E"));
   fake[SDL_SCANCODE_E]=1; assert(input_poll()&0x0200); fake[SDL_SCANCODE_E]=0;      /* E now also presses Left */
-  printf("--- saved file:\n"); system("cat /tmp/spo_input_test/cap/sub/input.cfg");
+  printf("--- saved file:\n"); if (system("cat /tmp/spo_input_test/cap/sub/input.cfg")) {}
   /* reload from the saved file in a fresh parse */
   input_init(cfg); input_binding_summary(4,k,sizeof k,p,sizeof p); assert(!strcmp(k,"Space")); printf("reloaded B key=%s\n",k);
   input_reset_bindings(); input_binding_summary(4,k,sizeof k,p,sizeof p); assert(!strcmp(k,"Z")); printf("after reset B key=%s\n",k);

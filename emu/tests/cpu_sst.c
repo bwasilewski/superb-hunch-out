@@ -30,18 +30,19 @@ int main(int argc, char **argv) {
             if (line[0] != 'T') continue;
             snprintf(name, sizeof name, "%.*s", (int)sizeof name - 1, line + 2); name[strcspn(name, "\n")] = 0;
             unsigned pc, s, p, a, x, y, db, d, pb, e;
-            fgets(line, sizeof line, f);
-            sscanf(line + 2, "%u %u %u %u %u %u %u %u %u %u", &pc, &s, &p, &a, &x, &y, &db, &d, &pb, &e);
+            if (!fgets(line, sizeof line, f)) break;
+            if (sscanf(line + 2, "%u %u %u %u %u %u %u %u %u %u", &pc, &s, &p, &a, &x, &y, &db, &d, &pb, &e) != 10) break;
             for (int i = 0; i < ntouched; i++) mem[touched[i]] = 0;
             ntouched = 0;
-            fgets(line, sizeof line, f); set_ram(line + 2, 1);
+            if (!fgets(line, sizeof line, f)) break;
+            set_ram(line + 2, 1);
             c.pc = pc; c.s = s; c.p = p; c.a = a; c.x = x; c.y = y; c.db = db; c.d = d; c.pb = pb; c.e = e;
             c.stopped = c.waiting = false;
             cpu_step(&c);
             unsigned fpc, fs, fp, fa, fx, fy, fdb, fd, fpb, fe;
-            fgets(line, sizeof line, f);
-            sscanf(line + 2, "%u %u %u %u %u %u %u %u %u %u", &fpc, &fs, &fp, &fa, &fx, &fy, &fdb, &fd, &fpb, &fe);
-            fgets(line, sizeof line, f);
+            if (!fgets(line, sizeof line, f)) break;
+            if (sscanf(line + 2, "%u %u %u %u %u %u %u %u %u %u", &fpc, &fs, &fp, &fa, &fx, &fy, &fdb, &fd, &fpb, &fe) != 10) break;
+            if (!fgets(line, sizeof line, f)) break;
             int ok = c.pc == fpc && c.s == fs && c.p == fp && c.a == fa && c.x == fx && c.y == fy &&
                      c.db == fdb && c.d == fd && c.pb == fpb && c.e == fe;
             char why[200] = "";
