@@ -383,7 +383,7 @@ and `--frames N` for the fuzz runs.
 | `make -C port test-core` | Save-state validation and the NMI flag's lifetime (no ROM needed) |
 | `make -C port test-touch` | Touch controls with synthetic finger events (save / load act on lift, focus-loss reset) |
 | `make -C port test-all` | All of the port's tests and the block fuzz that can run on this machine |
-| `make test` | The offline checks CI runs: conformance vectors plus the port tests that need neither ROM nor generated code |
+| `make test` | The checks CI runs: conformance vectors plus the port tests that need neither ROM nor generated code |
 | `tools/lockstep.sh` | Per-frame comparison of recompiled against interpreter (see [Verification](#verification)) |
 
 Tests that need the ROM skip themselves if `baserom/spo_usa.sfc` is missing. The Android app has no automated tests yet.

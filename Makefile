@@ -6,7 +6,7 @@ SRCS := src/main.s
 OBJS := $(SRCS:src/%.s=build/%.o)
 
 .PHONY: all compare clean test
-# Everything that can run on a normal checkout: the CPU / SPC700 conformance tests (they download the vectors once) and
+# Everything that runs without a ROM or generated code: the CPU / SPC700 conformance tests (they download the vectors once) and
 # the port's own tests (the ones that need the ROM, or the recompiled code, skip themselves or are built only with it).
 test:
 	$(MAKE) -C emu test test-spc

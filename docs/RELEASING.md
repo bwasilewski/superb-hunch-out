@@ -24,7 +24,7 @@ output, and everything under `port/gen/`) is derived from the game and must neve
 
        git tag v0.2.0 && git push origin v0.2.0
 
-3. `.github/workflows/release.yml` runs the offline tests, builds the APK with `tools/build_android.sh --release`, and publishes
+3. `.github/workflows/release.yml` runs the tests, builds the APK with `tools/build_android.sh --release`, and publishes
    a GitHub release with the APK and its `.sha256`. Versions starting with `0.` or containing `-` are marked as pre-releases.
 
 ## Building locally

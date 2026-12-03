@@ -6,12 +6,12 @@ on:
     - cron: '17 4 * * 1'      # weekly, so the downloaded test vectors and toolchain are exercised even when nothing changes
 
 jobs:
-  offline:
+  tests:
     # No ROM and no generated code here (both are the user's own): the emulator core, the 65816 / SPC700 conformance vectors
-    # (pinned to a commit) and the front end's tests that need neither.
+    # (downloaded each run, pinned to a commit) and the front end's tests that need neither.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
       - name: Build the emulator core and the headless runner
