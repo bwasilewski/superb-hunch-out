@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "compat.h"
 
 static const struct { const char *name; unsigned rgb; } presets[] = {
     { "original", 0 },       /* the game's own colour */

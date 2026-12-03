@@ -6,8 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/stat.h>
+#include "compat.h"
 
 AudioSettings audio_cfg = { 100, DSP_INTERP_GAUSS, LOWPASS_OFF, 100, 0 };
 static char cfg_file[1024];

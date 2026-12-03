@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "compat.h"
 
 /* SNES $4218 bit layout */
 enum { B_B = 0x8000, B_Y = 0x4000, B_SEL = 0x2000, B_START = 0x1000, B_UP = 0x0800, B_DOWN = 0x0400,

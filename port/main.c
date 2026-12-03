@@ -28,6 +28,7 @@
 #include <math.h>
 #include <time.h>
 #include <sys/stat.h>
+#include "compat.h"
 
 #define MAXW (256 + 2 * PPU_MAX_EXTRA)
 #define H 224
@@ -190,7 +191,11 @@ static void take_screenshot(void) {
     if (!ext) ext = SDL_AndroidGetInternalStoragePath();
     snprintf(dir, sizeof dir, "%s/screenshots", ext ? ext : ".");
 #else
+#ifdef _WIN32
+    const char *home = getenv("USERPROFILE");
+#else
     const char *home = getenv("HOME");
+#endif
     char pics[1024]; snprintf(pics, sizeof pics, "%s/Pictures", home ? home : ".");
     struct stat st;
     if (home && stat(pics, &st) == 0 && S_ISDIR(st.st_mode)) snprintf(dir, sizeof dir, "%s/spo", pics);

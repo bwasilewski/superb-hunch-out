@@ -2,8 +2,8 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <sys/stat.h>
+#include "compat.h"
 
 void fio_trim(char *s) {
     char *p = s; while (isspace((unsigned char)*p)) p++;
@@ -44,7 +44,7 @@ int fio_commit(FILE *f, const char *path) {
     int ok = !ferror(f);
     if (fflush(f) != 0) ok = 0;
     if (fclose(f) != 0) ok = 0;
-    if (ok && rename(t, path) != 0) ok = 0;
+    if (ok && spo_rename(t, path) != 0) ok = 0;
     if (!ok) remove(t);
     return ok;
 }

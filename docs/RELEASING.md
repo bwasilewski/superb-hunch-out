@@ -1,8 +1,8 @@
 # Releasing
 
-Only the **Android app, interpreter-only build**, is published. It contains no code derived from the game: the app asks each
+Only the **interpreter-only builds** (the Android app and the Windows zip) are published. They contain no code derived from the game: each build asks each
 user for their own ROM, checks its SHA-1, and keeps a private copy. The recompiled build (the default `tools/build_android.sh`
-output, and everything under `port/gen/`) is derived from the game and must never be published or attached to a release.
+output, any build that uses `port/gen/`, and everything under it) is derived from the game and must never be published or attached to a release.
 
 ## One-time setup
 
@@ -24,8 +24,9 @@ output, and everything under `port/gen/`) is derived from the game and must neve
 
        git tag v0.2.0 && git push origin v0.2.0
 
-3. `.github/workflows/release.yml` runs the tests, builds the APK with `tools/build_android.sh --release`, and publishes
-   a GitHub release with the APK and its `.sha256`. Versions starting with `0.` or containing `-` are marked as pre-releases.
+3. `.github/workflows/release.yml` runs the tests, builds the APK with `tools/build_android.sh --release` and the Windows zip
+   with `tools/build_windows.sh --release`, then publishes one GitHub release with both and their `.sha256` files. A failure in
+   either build stops the release. Versions starting with `0.` or containing `-` are marked as pre-releases.
 
 ## Building locally
 
@@ -40,9 +41,19 @@ real guarantee is that `--release` always builds with `-PspoInterpOnly=1` from a
 For a throwaway test, a key made with `keytool -genkeypair ... -validity 30` is enough; the signature check only rejects the
 debug key.
 
+## Windows
+
+    VERSION=0.3.0 tools/build_windows.sh --release
+
+Cross-compiles with MinGW-w64 (`mingw-w64-gcc` on Arch, `gcc-mingw-w64-x86-64` on Debian/Ubuntu) against SDL2 fetched into
+`windows/third_party` (pinned checksum, git-ignored), and writes `dist/superb-hunch-out-VERSION-windows-x64.zip` plus a SHA-256
+file. It never compiles `port/gen`, and it refuses to finish if `blk_XXXXXX` symbols are in the exe. The zip is not code-signed,
+so Windows SmartScreen will warn on first run.
+
 ## Not covered yet
 
-- Windows and Linux binaries (Windows has no build yet; see the README).
+- Linux binaries, macOS, and Windows code signing.
+- The Windows build has been cross-compiled but never run (no Windows machine or Wine here). Play-test it before tagging.
 - Only `arm64-v8a` is built. Set `ABIS=arm64-v8a,x86_64` for an emulator build; do not publish that to replace the arm64 one without
   testing it.
 - The workflow itself has not been run on GitHub; the first tag will be its first run, so use a pre-release version (`v0.x`).

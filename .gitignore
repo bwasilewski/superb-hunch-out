@@ -19,6 +19,7 @@ src/bank_*.s
 /screenshots/
 
 # Android build: SDL2 is fetched by tools/build_android.sh; APKs and native libraries embed (or sit next to) ROM-derived code
+/windows/third_party/
 /android/third_party/
 /android/.gradle/
 /android/build/

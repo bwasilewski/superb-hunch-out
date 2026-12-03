@@ -12,7 +12,7 @@ colours, cheats, turbo, fast-forward and touch controls. It isn't a general emul
 small hardware core (CPU, SPC700, S-DSP, PPU) runs everything else.
 
 **Status:** Linux is the main platform and the one the author tests on. Android builds and runs, on an emulator and on a
-Pixel 9 Pro. Its touch controls are new and haven't had much play. Windows and macOS don't exist yet. See
+Pixel 9 Pro. Its touch controls are new and haven't had much play. Windows builds exist but are untested; macOS doesn't exist yet. See
 [Platforms](#platforms).
 
 ## Contents
@@ -58,7 +58,7 @@ Press **F1** (or the gamepad Home button) for the options menu. Everything in it
 |---|---|
 | Linux | Works. Built and tested by the author. |
 | Android | Builds and runs; see [Android](#android) below. |
-| Windows | Not built. A CMake and MinGW-w64 build is planned. The front end still uses a few POSIX-only calls (`mkdir`, `strcasecmp`, `strtok_r`, config and screenshot paths) that need replacing first. |
+| Windows | Cross-compiled with MinGW-w64: `tools/build_windows.sh` (interpreter-only, 64-bit, SDL2 fetched for you; see docs/RELEASING.md). Not yet run on real Windows. Settings go in `%APPDATA%\spo`. |
 | macOS | Not planned yet. It's SDL2 and plain C, so it should be possible, but nobody has tried. |
 
 There are no downloads for any platform. You build it yourself from your own ROM.
@@ -418,7 +418,6 @@ Planned:
   game's state (current opponent, circuit, round state, damage and AI tables). See `docs/ram_map.md`.
 - HUD margin panels for widescreen, and a configurable message position.
 - Frame pacing options, including run-ahead for lower input latency.
-- A Windows build.
 - Bug fixes behind an "original behaviour" toggle.
 - Android: more play-testing of the touch controls, and a way to change the ROM from inside the app.
 

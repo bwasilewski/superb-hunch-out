@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "compat.h"
 
 Settings settings = { FILTER_SHARP, 1, 0, 20, 4, 0 };
 int settings_wide_override = -1;

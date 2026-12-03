@@ -1,9 +1,9 @@
 name: Release
 
-# Push a tag such as v0.2.0 to publish the Android app:
+# Push a tag such as v0.2.0 to publish the Android app and the Windows build:
 #   git tag v0.2.0 && git push origin v0.2.0
 #
-# What is published is the INTERPRETER-ONLY build: it contains no code derived from the game, and the app asks each user for their
+# What is published is the INTERPRETER-ONLY build (both platforms): it contains no code derived from the game, and the app asks each user for their
 # own ROM on first run. The recompiled build is never built here (it needs a ROM, and its output must not be distributed).
 #
 # Repository secrets needed (Settings > Secrets and variables > Actions):
@@ -75,6 +75,41 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/superb-hunch-out-*-android.apk*
+          if-no-files-found: error
+
+  windows:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+
+      - name: Build and pack the interpreter-only Windows build
+        run: VERSION="${GITHUB_REF_NAME#v}" tools/build_windows.sh --release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/superb-hunch-out-*-windows-x64.zip*
+          if-no-files-found: error
+
+  publish:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: android
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: dist
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,15 +118,18 @@ jobs:
           PRE=""
           case "$VERSION" in 0.*|*-*) PRE="--prerelease" ;; esac
           cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          Android app for Super Punch-Out!! (USA), a native port of the game's code.
+          Super Punch-Out!! (USA), a native port of the game's code, for Android and Windows.
 
-          **This app does not contain the game.** On first run it asks for your own copy of the ROM, checks that it is the USA release
-          (SHA-1 `3604c855790f37db567e9b425252625045f86697`), and keeps a private copy. It is an interpreter-only build: it contains no
-          code derived from the game.
+          **These builds do not contain the game.** They are interpreter-only builds: they contain no code derived from the game.
+          You need your own copy of the ROM; it must be the USA release (SHA-1 `3604c855790f37db567e9b425252625045f86697`).
 
-          Install the APK (allow installs from this source), start the app and choose your ROM file. The SHA-256 of the APK is in
-          the `.sha256` file. Touch controls are new and have had little play; please report problems with the device model and
-          Android version.
+          - **Android**: install the APK (allow installs from this source), start the app and choose your ROM file. Touch controls
+            are new and have had little play.
+          - **Windows (64-bit)**: unzip, then drag your ROM file onto `spo.exe` (or run `spo.exe path\to\rom.sfc`). Settings are
+            kept in `%APPDATA%\spo`. Untested on real Windows hardware at the time of release; please report problems.
+
+          The SHA-256 of each file is in its `.sha256` file. Please report problems with the device or Windows version.
           EOF
           gh release create "$GITHUB_REF_NAME" $PRE --title "Superb Hunch Out $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
-            dist/superb-hunch-out-"$VERSION"-android.apk dist/superb-hunch-out-"$VERSION"-android.apk.sha256
+            dist/superb-hunch-out-"$VERSION"-android.apk dist/superb-hunch-out-"$VERSION"-android.apk.sha256 \
+            dist/superb-hunch-out-"$VERSION"-windows-x64.zip dist/superb-hunch-out-"$VERSION"-windows-x64.zip.sha256
