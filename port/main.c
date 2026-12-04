@@ -560,6 +560,7 @@ int main(int argc, char **argv) {
         SDL_Event e;
         int esc_pressed = 0;
         if (refresh_shape()) { apply_video(); if (paused || menu_active()) redraw_last_frame(); }      /* the screen turned or moved: Auto may pick another shape */
+        {   int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh); touch_set_size(ow, oh); }      /* the controls are laid out for the window's shape */
         input_set_face_mode(settings.face_buttons);
         touch_set_mode(settings.touch_controls); touch_set_gamepad(input_pad_present()); touch_set_menu_open(menu_active());
         update_dst();
