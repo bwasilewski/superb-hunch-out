@@ -50,7 +50,7 @@ static const char *default_cfg =
     "r      = key:W,            pad:rightshoulder, joy:5\n"
     "select = key:Right Shift,  pad:back,    joy:6\n"
     "start  = key:Return,       pad:start,   joy:7\n"
-    "menu   = key:F1,           pad:guide,   pad:rightstick\n"
+    "menu   = key:F1,           pad:guide,   pad:leftstick, pad:rightstick\n"
     "rewind = key:Backspace,    pad:lefttrigger, joy:8\n"
     "fast   = key:Tab,          pad:righttrigger, joy:9\n"
     "turbo  = key:F2\n"
@@ -164,6 +164,12 @@ int input_init(const char *path) {
     if (t) {
         parse_cfg(t, p); loaded = 1;
         free(t);
+        {   /* An older default for the menu button (F1, Home, right-stick click) gets the left-stick click too. */
+            typeof(act_map[0]) *m = &act_map[ACT_MENU];
+            if (m->n == 3 && m->b[0].kind == K_KEY && m->b[0].code == SDL_SCANCODE_F1 && m->b[1].kind == K_PAD && m->b[1].code == P_GUIDE
+                && m->b[2].kind == K_PAD && m->b[2].code == P_RSTICK)
+                m->b[m->n++] = (Binding){ K_PAD, P_LSTICK };
+        }
         fprintf(stderr, "input: loaded %s\n", p);
     } else if (path) {
         fprintf(stderr, "input: cannot read %s (using defaults)\n", path);

@@ -13,10 +13,12 @@
 void menu_open(void);
 void menu_close(void);
 int menu_active(void);
+int menu_state_slot(void);                  /* the save-state slot (1-9) chosen in the menu or with the number keys */
+void menu_set_state_slot(int slot);
 void menu_set_resolved_aspect(int aspect);   /* what the Auto aspect picked (ASPECT_*), for the row's label */
 int menu_capturing(void);        /* true while the controls screen waits for a key press; hotkeys should be ignored */
 
-enum { MENU_COLORS_CHANGED = 1, MENU_VIDEO_CHANGED = 2, MENU_RESET_GAME = 4, MENU_QUIT = 8 };
+enum { MENU_COLORS_CHANGED = 1, MENU_VIDEO_CHANGED = 2, MENU_RESET_GAME = 4, MENU_QUIT = 8, MENU_SAVE_STATE = 16, MENU_LOAD_STATE = 32 };
 
 /* Feed one frame of input: 'pad' is the SNES pad mask ($4218 layout), 'esc' is true on the frame Esc is
    pressed. Returns MENU_COLORS_CHANGED (redraw the game frame) and/or MENU_VIDEO_CHANGED (the filter,

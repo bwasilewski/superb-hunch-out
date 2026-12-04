@@ -29,7 +29,7 @@ int main(void){
   input_binding_summary(5,k,sizeof k,p,sizeof p); assert(!strcmp(k,"X"));
   /* menu button can be rebound too */
   input_capture_begin(); fake[SDL_SCANCODE_TAB]=1; assert(input_capture_poll(12,0)==1); fake[SDL_SCANCODE_TAB]=0;
-  input_binding_summary(12,k,sizeof k,p,sizeof p); printf("menu: key=%s pad=%s\n",k,p); assert(!strcmp(k,"Tab")&&!strcmp(p,"guide/rightstick"));
+  input_binding_summary(12,k,sizeof k,p,sizeof p); printf("menu: key=%s pad=%s\n",k,p); assert(!strcmp(k,"Tab")&&!strcmp(p,"guide/leftstick/rightstick"));
   /* add mode keeps what is there: LEFT (button 2) gets Q as well, its own key stays */
   input_capture_begin(); fake[SDL_SCANCODE_E]=1; assert(input_capture_poll(2,1)==1); fake[SDL_SCANCODE_E]=0;
   input_binding_summary(2,k,sizeof k,p,sizeof p); printf("left: key=%s pad=%s\n",k,p); assert(!strcmp(k,"Left/Q/E")&&!strcmp(p,"dpleft/lsleft/leftshoulder"));

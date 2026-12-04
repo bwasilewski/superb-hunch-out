@@ -21,18 +21,21 @@ enum { ROW_GLOVES, ROW_SHORTS, ROW_RESET,                                   /* C
        ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH,                      /* Audio */
        ROW_TOUCH, ROW_FACE, ROW_CONTROLS, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO,   /* Controls */
        ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_STAMINA, ROW_CUSTOMRAM,     /* Gameplay */
-       ROW_RESETGAME, ROW_QUIT, ROW_CLOSE, ROWS };
+       ROW_SAVE, ROW_LOAD, ROW_RESETGAME, ROW_QUIT, ROW_CLOSE, ROWS };
 static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "RESET COLORS", "ASPECT", "FILTER", "INTEGER SCALE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO",
-    "TOUCH CONTROLS", "FACE BUTTONS", "BUTTONS", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "REWIND", "FAST FORWARD", "AUTO PAUSE", "INF STAMINA", "RAM PATCHES",
+    "TOUCH CONTROLS", "FACE BUTTONS", "BUTTONS", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "REWIND", "FAST FORWARD", "AUTO PAUSE", "INF STAMINA", "RAM PATCHES", "SAVE STATE", "LOAD STATE",
     "RESET GAME", "QUIT GAME", "CLOSE" };
 enum { PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, PAGE_GAMEPLAY, PAGE_COLORS, PAGES };
 static const char *page_name[PAGES] = { "VIDEO", "AUDIO", "CONTROLS", "GAMEPLAY", "COLORS" };
 static const int page_first[PAGES] = { ROW_ASPECT, ROW_VOLUME, ROW_TOUCH, ROW_REWIND, ROW_GLOVES };
 static const int page_count[PAGES] = { 3, 4, 7, 5, 3 };
-#define TOP_ROWS (PAGES + 3)                        /* the pages, then Reset game, Quit game, Close */
-static int top_row(int t) { return t < PAGES ? -1 : ROW_RESETGAME + (t - PAGES); }
+#define TOP_ROWS (PAGES + 5)                        /* the pages, then Save state, Load state, Reset game, Quit game, Close */
+static int top_row(int t) { return t < PAGES ? -1 : ROW_SAVE + (t - PAGES); }
 static int page = -1;                               /* -1 = the top level, else the page being shown */
 static int top_sel;                                 /* the highlighted top-level entry (kept while a page is open) */
+static int state_slot = 1;
+int menu_state_slot(void) { return state_slot; }
+void menu_set_state_slot(int slot) { if (slot >= 1 && slot <= 9) state_slot = slot; }
 static int resolved_aspect = ASPECT_16_9;           /* what Auto picked, for the row's label */
 void menu_set_resolved_aspect(int a) { resolved_aspect = a; }
 static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of history */
@@ -167,8 +170,13 @@ int menu_update(uint16_t pad, int esc) {
     } else if (page < 0) {                            /* the top level: pick a page */
         if (fire(pad, PAD_UP)) top_sel = (top_sel + TOP_ROWS - 1) % TOP_ROWS;
         if (fire(pad, PAD_DOWN)) top_sel = (top_sel + 1) % TOP_ROWS;
-        if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) {
-            int r = top_row(top_sel);
+        int r = top_row(top_sel);
+        if (r == ROW_SAVE || r == ROW_LOAD) {             /* Left / Right choose the slot, A acts on it */
+            if (fire(pad, PAD_LEFT)) state_slot = (state_slot + 7) % 9 + 1;
+            if (fire(pad, PAD_RIGHT)) state_slot = state_slot % 9 + 1;
+            if (fire(pad, PAD_A) || fire(pad, PAD_START)) changed = r == ROW_SAVE ? MENU_SAVE_STATE : MENU_LOAD_STATE;
+            else if (fire(pad, PAD_B) || esc) menu_close();
+        } else if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) {
             if (r < 0) { page = top_sel; sel = page_first[page]; }
             else if (r == ROW_CLOSE) menu_close();
             else if (fire(pad, PAD_A) || fire(pad, PAD_START)) confirm = r;
@@ -304,10 +312,19 @@ void menu_draw(uint32_t *ov, int w, int h) {
         for (int k = 0; k < n; k++) {
             int i = page < 0 ? (top_row(k) < 0 ? -1 : top_row(k)) : first + k;
             int cur = page < 0 ? k == top_sel : i == sel;
-            int ry = py + 30 + k * ROW_H;
-            if (cur) rect(&c, px + 6, ry - 3, pw - 12, 15, SELBG);
+            int rh = page < 0 ? 15 : ROW_H, ry = py + 30 + k * rh;
+            if (cur) rect(&c, px + 6, ry - 3, pw - 12, rh - 2, SELBG);
             text(&c, px + 14, ry, page < 0 && i < 0 ? page_name[k] : row_label[i], cur ? TXT : DIM, 1);
-            if (page < 0) { if (i < 0) text(&c, px + pw - 20, ry, ">", cur ? GOLD : DIM, 1); continue; }
+            if (page < 0) {
+                if (i < 0) text(&c, px + pw - 20, ry, ">", cur ? GOLD : DIM, 1);
+                else if (i == ROW_SAVE || i == ROW_LOAD) {
+                    char val[16]; snprintf(val, sizeof val, "SLOT %d", state_slot);
+                    int vw = text_w(val, 1), cx = px + 112 + 28;
+                    if (cur) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                    text(&c, cx - vw / 2, ry, val, cur ? TXT : DIM, 1);
+                }
+                continue;
+            }
             if (i <= ROW_SHORTS) {
                 char val[32];
                 int pi = colors_preset_index(i);
@@ -362,6 +379,7 @@ void menu_draw(uint32_t *ov, int w, int h) {
                          : sel == ROW_RESET ? "A: RESET   B: BACK"
                          : sel == ROW_CONTROLS ? "A: OPEN   B: BACK" : "</>: CHANGE   B: BACK";
         if (page < 0 && top_row(top_sel) >= ROW_RESETGAME) hint = "A: SELECT   B: CLOSE";
+        else if (page < 0 && top_row(top_sel) >= 0) hint = top_row(top_sel) == ROW_SAVE ? "A: SAVE   </>: SLOT   B: CLOSE" : "A: LOAD   </>: SLOT   B: CLOSE";
         text(&c, px + 10, py + ph - 16, hint, DIM, 1);
         if (confirm) {
             rect(&c, px + 14, py + 62, pw - 28, 76, 0xFF0C1030); frame(&c, px + 14, py + 62, pw - 28, 76, GOLD);

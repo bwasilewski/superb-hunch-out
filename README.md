@@ -50,7 +50,7 @@ tools/regen_port.sh                    # generates the C from your ROM and build
 build/port/spo baserom/spo_usa.sfc     # play
 ```
 
-Press **F1** (the gamepad Home button, or hold Start + Select for half a second) for the options menu. Everything in it is saved automatically.
+Press **F1** (the gamepad Home button, or click either stick) for the options menu. Everything in it is saved automatically.
 
 ## Platforms
 
@@ -164,8 +164,8 @@ records can keep them apart.
 ### Gamepad
 
 Face buttons map by position: south is B, east is A, west is Y, north is X. The shoulder buttons dodge. Back is Select,
-Start is Start, and **Home** (or a right-stick click) opens the menu. The left trigger rewinds and the right trigger
-fast-forwards.
+Start is Start, and **Home** opens the menu (so does clicking either stick). The left trigger rewinds and the right trigger
+fast-forwards. Saving and loading a state is on the options menu's top level, so no pad button can do it by accident.
 
 To rebind anything, use **F1 → CONTROLS** (A replaces a binding, Y adds one) or edit `input.cfg`.
 `build/port/spo --dump-input-config` prints every name and the defaults.
@@ -180,7 +180,7 @@ To rebind anything, use **F1 → CONTROLS** (A replaces a binding, Y adds one) o
 
 ## The options menu
 
-Open it with F1, the gamepad Home button, or by holding Start and Select together for half a second (or the Back button on Android). The Start + Select hold works with the touch controls off. The top level lists pages. Up and Down
+Open it with F1, the gamepad Home button, or by clicking either stick (or the Back button on Android). The stick clicks work with the touch controls off and don't affect the game. The top level lists pages. Up and Down
 choose, A opens a page, and B or Esc goes back one level (from the top level it closes the menu). Inside a page, Left and
 Right change the value and A confirms. Everything is saved automatically.
 
@@ -191,6 +191,7 @@ Right change the value and A confirms. Everything is saved automatically.
 | Controls | Touch controls (auto, on, off), Face buttons (auto, swapped, normal), Buttons (the rebinding screen), Turbo, Turbo keys, Turbo speed, Macro |
 | Gameplay | Rewind (off, 10, 20, 40 or 60 seconds), Fast forward (2x, 4x, 8x), Auto pause, Inf stamina, RAM patches |
 | Colors | Gloves and Shorts (presets, or A for a custom RGB colour), Reset colors |
+| Save state, Load state | On the top level: Left and Right choose the slot (1-9), A saves or loads it |
 | Reset game, Quit game | Each asks yes or no first |
 
 ## Configuration files

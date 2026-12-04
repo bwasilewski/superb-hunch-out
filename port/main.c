@@ -553,7 +553,7 @@ int main(int argc, char **argv) {
     int audio_started = 0;
     const Uint32 frame_bytes = 534 * 4;
     long frame = 0, sram_checked = 0;
-    int menu_prev = 0, rewind_was = 0, menu_req = 0, menu_combo = 0;
+    int menu_prev = 0, rewind_was = 0, menu_req = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
     while (running && (frames < 0 || frame < frames)) {
@@ -580,7 +580,7 @@ int main(int argc, char **argv) {
                 case SDLK_p: paused = !paused; toast(paused ? "PAUSED" : "RESUMED"); break;
                 case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5:
                 case SDLK_6: case SDLK_7: case SDLK_8: case SDLK_9: {                       /* choose a save-state slot */
-                    slot = e.key.keysym.sym - SDLK_0;
+                    slot = e.key.keysym.sym - SDLK_0; menu_set_state_slot(slot);
                     slot_path(st, sizeof st, rom_path, slot);
                     struct stat ss;
                     if (stat(st, &ss) == 0) { char tb[24]; strftime(tb, sizeof tb, "%H:%M", localtime(&ss.st_mtime)); toast("SLOT %d  %s", slot, tb); }
@@ -611,9 +611,6 @@ int main(int argc, char **argv) {
         }
         fast = input_fast_held() || touch_fast_held();
         int idle = paused || (settings.pause_unfocused && unfocused);      /* nothing runs while idle */
-        {   /* Hold Start + Select for half a second: the menu, for handhelds whose pad has no Home button and no touch buttons */
-            if ((input_poll() & 0x3000) == 0x3000) { if (++menu_combo == 30 && !menu_active()) menu_req = 1; } else menu_combo = 0;
-        }
         int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1] || menu_req;
         menu_req = 0;   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
         if (mh && !menu_prev && !menu_capturing()) {
@@ -630,6 +627,13 @@ int main(int argc, char **argv) {
                 game_reset(); menu_close(); toast("GAME RESET");
                 if (adev) SDL_ClearQueuedAudio(adev);
                 audio_reset_filter(); audio_started = 0;
+            }
+            if (mc & (MENU_SAVE_STATE | MENU_LOAD_STATE)) {         /* from the Gameplay page: the same as F5 / F9 on the chosen slot */
+                slot = menu_state_slot(); slot_path(st, sizeof st, rom_path, slot);
+                menu_close();
+                if (mc & MENU_SAVE_STATE) { state_save(st); toast("SAVED SLOT %d", slot); }
+                else if (state_load(st)) { turbo_reset(); rec_mark("state loaded"); toast("LOADED SLOT %d", slot); }
+                else toast("SLOT %d EMPTY", slot);
             }
             if (mc & MENU_QUIT) running = 0;                 /* the save file is written on the way out, below */
         } else if (!idle && settings.rewind && (input_rewind_held() || touch_rewind_held()) && rewind_frames_available() > 0) {
