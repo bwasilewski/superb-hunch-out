@@ -113,7 +113,7 @@ no game-derived code. On a Pixel 9 Pro, an unpaced run inside a bout managed 225
 - **Rewind**: hold Backspace or the left trigger. History is 0 to 60 seconds, about 2 KB per frame.
 - **Fast-forward**: hold Tab or the right trigger, at 2x, 4x or 8x, with a speed banner.
 - **Save states** in 9 slots (keys 1-9 choose, F5 saves, F9 loads), plus normal battery saves (`.srm`).
-- **Pause** (P), **auto-pause** when the window loses focus, **mute** (M), fullscreen (F11).
+- **Pause** (P), **auto-pause** when the window loses focus (off by default on desktop, on by default on Android), **mute** (M), fullscreen (F11).
 - **Reset game** and **Quit game** in the menu, each with a confirmation. A reset keeps your battery save.
 
 ### Controls

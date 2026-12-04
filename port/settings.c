@@ -9,7 +9,12 @@
 #include <sys/stat.h>
 #include "compat.h"
 
-Settings settings = { FILTER_SHARP, ASPECT_AUTO, 0, 20, 4, 0, TOUCH_AUTO, FACE_AUTO };
+#ifdef __ANDROID__
+#define PAUSE_DEFAULT 1          /* a notification shade or another app on top shouldn't cost you a fight */
+#else
+#define PAUSE_DEFAULT 0
+#endif
+Settings settings = { FILTER_SHARP, ASPECT_AUTO, 0, 20, 4, PAUSE_DEFAULT, TOUCH_AUTO, FACE_AUTO };
 static const char *touch_names[TOUCH_COUNT] = { "auto", "on", "off" };
 static const char *face_names[FACE_COUNT] = { "auto", "swapped", "normal" };
 const char *face_mode_name(int m) { return m >= 0 && m < FACE_COUNT ? face_names[m] : "?"; }
