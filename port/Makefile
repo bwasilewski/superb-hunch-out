@@ -117,6 +117,17 @@ test-aspect: $(BUILD)/aspect_test
 	$(BUILD)/aspect_test
 .PHONY: test-aspect
 
+# the front end must tell the touch controls the window size (a headless run, with the ROM): their layout depends on it
+test-touch-size: $(BUILD)/spo
+	@if [ -f ../baserom/spo_usa.sfc ]; then \
+	  d=$$(mktemp -d); \
+	  out=$$(SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy $(BUILD)/spo ../baserom/spo_usa.sfc --frames 3 --mute --video-config $$d/v --audio-config $$d/a --cheats-config $$d/c --turbo-config $$d/t --input-config $$d/i --colors-config $$d/co 2>&1); \
+	  rm -rf $$d; \
+	  if echo "$$out" | grep -q "size never set"; then echo "touch size test: FAILED (touch_set_size is not being called)"; exit 1; fi; \
+	  echo "touch size test: ok"; \
+	else echo "touch size test: skipped (no ROM)"; fi
+.PHONY: test-touch-size
+
 # everything that can run here: the tests that need the ROM or the downloaded vectors skip or are separate targets
-test-all: test-aspect test-input test-turbo test-fio test-core test-touch test-rewind test-audio test-hooks fuzz
+test-all: test-touch-size test-aspect test-input test-turbo test-fio test-core test-touch test-rewind test-audio test-hooks fuzz
 .PHONY: test-all

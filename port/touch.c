@@ -1,5 +1,6 @@
 #include "touch.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "font5x7.h"
@@ -12,6 +13,7 @@ typedef struct { int down; SDL_FingerID id; float x, y; int on_dpad; SDL_Keycode
 static Finger fin[MAXF];
 static int out_w = 1920, out_h = 1080, show_default, ever_touched, pic_bottom;   /* pic_bottom: where the picture ends (portrait layout) */
 static Uint32 last_touch;
+static int size_set;                     /* touch_set_size() has been called with a real size (see touch_draw) */
 static int mode = TOUCH_AUTO, pad_now;   /* the touch_controls setting; a gamepad is attached right now */
 static int menu_is_open;               /* the options menu is up: save / load state are not offered then */
 
@@ -111,6 +113,7 @@ int touch_portrait(void) { return out_h > out_w; }
 void touch_set_picture_bottom(int y) { if (y != pic_bottom) { pic_bottom = y; layout(); } }
 
 void touch_set_size(int w, int h) {
+    if (w > 0 && h > 0) size_set = 1;
     if (w > 0 && h > 0 && (w != out_w || h != out_h)) { out_w = w; out_h = h; layout(); }
 }
 
@@ -276,6 +279,10 @@ static void button_pill(const Rect *r, int pressed, const char *label) {
 }
 
 void touch_draw(SDL_Renderer *rr, int gamepad, int menu_open) {
+    static int warned;
+    if (!size_set && !warned) {      /* the layout would be for the default 1920x1080 window, wrong on every other screen */
+        warned = 1; fprintf(stderr, "touch: size never set, call touch_set_size() every frame\n");
+    }
     if (!touch_visible(gamepad, menu_open)) return;
     R = rr;
     SDL_BlendMode old; SDL_GetRenderDrawBlendMode(R, &old);

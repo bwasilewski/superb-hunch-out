@@ -387,6 +387,7 @@ and `--frames N` for the fuzz runs.
 | `make -C port test-fio` | Atomic file writes, text helpers, and the SHA-1 used to recognise the ROM |
 | `make -C port test-core` | Save-state validation and the NMI flag's lifetime (no ROM needed) |
 | `make -C port test-aspect` | What Auto picks for portrait, near-8:7, 4:3, 16:9 and 20:9 screens, and the fixed shapes |
+| `make -C port test-touch-size` | A headless run of the front end fails if it never tells the touch controls the window size (needs the ROM) |
 | `make -C port test-touch` | Touch controls with synthetic finger events (save / load act on lift, focus-loss reset, the on / off / auto setting) |
 | `make -C port test-all` | All of the port's tests and the block fuzz that can run on this machine |
 | `make test` | The checks CI runs: conformance vectors plus the port tests that need neither ROM nor generated code |
