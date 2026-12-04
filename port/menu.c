@@ -19,16 +19,16 @@ enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_
 enum { ROW_GLOVES, ROW_SHORTS, ROW_RESET,                                   /* Colors */
        ROW_ASPECT, ROW_FILTER, ROW_INTEGER,                                 /* Video */
        ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH,                      /* Audio */
-       ROW_TOUCH, ROW_CONTROLS, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO,   /* Controls */
+       ROW_TOUCH, ROW_FACE, ROW_CONTROLS, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO,   /* Controls */
        ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_STAMINA, ROW_CUSTOMRAM,     /* Gameplay */
        ROW_RESETGAME, ROW_QUIT, ROW_CLOSE, ROWS };
 static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "RESET COLORS", "ASPECT", "FILTER", "INTEGER SCALE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO",
-    "TOUCH CONTROLS", "BUTTONS", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "REWIND", "FAST FORWARD", "AUTO PAUSE", "INF STAMINA", "RAM PATCHES",
+    "TOUCH CONTROLS", "FACE BUTTONS", "BUTTONS", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "REWIND", "FAST FORWARD", "AUTO PAUSE", "INF STAMINA", "RAM PATCHES",
     "RESET GAME", "QUIT GAME", "CLOSE" };
 enum { PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, PAGE_GAMEPLAY, PAGE_COLORS, PAGES };
 static const char *page_name[PAGES] = { "VIDEO", "AUDIO", "CONTROLS", "GAMEPLAY", "COLORS" };
 static const int page_first[PAGES] = { ROW_ASPECT, ROW_VOLUME, ROW_TOUCH, ROW_REWIND, ROW_GLOVES };
-static const int page_count[PAGES] = { 3, 4, 6, 5, 3 };
+static const int page_count[PAGES] = { 3, 4, 7, 5, 3 };
 #define TOP_ROWS (PAGES + 3)                        /* the pages, then Reset game, Quit game, Close */
 static int top_row(int t) { return t < PAGES ? -1 : ROW_RESETGAME + (t - PAGES); }
 static int page = -1;                               /* -1 = the top level, else the page being shown */
@@ -102,6 +102,7 @@ static int change_video(int row, int dir) {
     if (row == ROW_FILTER) { settings.filter = (settings.filter + dir + FILTER_COUNT) % FILTER_COUNT; redraw = 1; }
     else if (row == ROW_ASPECT) { settings.aspect = (settings.aspect + dir + ASPECT_COUNT) % ASPECT_COUNT; redraw = 1; }
     else if (row == ROW_INTEGER) { settings.integer_scale = !settings.integer_scale; redraw = 1; }
+    else if (row == ROW_FACE) settings.face_buttons = (settings.face_buttons + dir + FACE_COUNT) % FACE_COUNT;
     else if (row == ROW_TOUCH) settings.touch_controls = (settings.touch_controls + dir + TOUCH_COUNT) % TOUCH_COUNT;
     else if (row == ROW_REWIND) {
         int n = (int)(sizeof rewind_choices / sizeof *rewind_choices), cur = 0;
@@ -119,7 +120,7 @@ static int change_video(int row, int dir) {
     return redraw ? MENU_VIDEO_CHANGED : 0;
 }
 /* the rows kept in settings (video.cfg) */
-static int is_setting_row(int r) { return r == ROW_ASPECT || r == ROW_FILTER || r == ROW_INTEGER || r == ROW_TOUCH || (r >= ROW_REWIND && r <= ROW_AUTOPAUSE); }
+static int is_setting_row(int r) { return r == ROW_ASPECT || r == ROW_FILTER || r == ROW_INTEGER || r == ROW_TOUCH || r == ROW_FACE || (r >= ROW_REWIND && r <= ROW_AUTOPAUSE); }
 
 int menu_update(uint16_t pad, int esc) {
     if (!is_open) return 0;
@@ -327,6 +328,7 @@ void menu_draw(uint32_t *ov, int w, int h) {
             }
             else if (i == ROW_FILTER) snprintf(val, sizeof val, "%s", filter_name(settings.filter));
             else if (i == ROW_INTEGER) snprintf(val, sizeof val, "%s", settings.integer_scale ? "ON" : "OFF");
+            else if (i == ROW_FACE) snprintf(val, sizeof val, "%s", face_mode_name(settings.face_buttons));
             else if (i == ROW_TOUCH) snprintf(val, sizeof val, "%s", touch_mode_name(settings.touch_controls));
             else if (i == ROW_REWIND) snprintf(val, sizeof val, settings.rewind ? "%d SEC" : "OFF", settings.rewind);
             else if (i == ROW_FAST) snprintf(val, sizeof val, "%dX", settings.fast_forward);

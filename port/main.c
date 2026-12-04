@@ -553,13 +553,14 @@ int main(int argc, char **argv) {
     int audio_started = 0;
     const Uint32 frame_bytes = 534 * 4;
     long frame = 0, sram_checked = 0;
-    int menu_prev = 0, rewind_was = 0, menu_req = 0;
+    int menu_prev = 0, rewind_was = 0, menu_req = 0, menu_combo = 0;
     uint64_t freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), report = t0;
     double next = (double)t0; long fps_frames = 0;
     while (running && (frames < 0 || frame < frames)) {
         SDL_Event e;
         int esc_pressed = 0;
         if (refresh_shape()) { apply_video(); if (paused || menu_active()) redraw_last_frame(); }      /* the screen turned or moved: Auto may pick another shape */
+        input_set_face_mode(settings.face_buttons);
         touch_set_mode(settings.touch_controls); touch_set_gamepad(input_pad_present()); touch_set_menu_open(menu_active());
         update_dst();
         while (SDL_PollEvent(&e)) {
@@ -610,6 +611,9 @@ int main(int argc, char **argv) {
         }
         fast = input_fast_held() || touch_fast_held();
         int idle = paused || (settings.pause_unfocused && unfocused);      /* nothing runs while idle */
+        {   /* Hold Start + Select for half a second: the menu, for handhelds whose pad has no Home button and no touch buttons */
+            if ((input_poll() & 0x3000) == 0x3000) { if (++menu_combo == 30 && !menu_active()) menu_req = 1; } else menu_combo = 0;
+        }
         int mh = input_menu_held() || SDL_GetKeyboardState(NULL)[SDL_SCANCODE_F1] || menu_req;
         menu_req = 0;   /* F1 always works, even if "menu" is rebound */                       /* F1 / gamepad Home: open or close the options menu */
         if (mh && !menu_prev && !menu_capturing()) {

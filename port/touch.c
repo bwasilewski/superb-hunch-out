@@ -197,7 +197,6 @@ int touch_rewind_held(void) { return held_circle(&L.rew); }
 
 int touch_visible(int gamepad, int menu_open) {
     if (mode == TOUCH_OFF) return menu_open && !gamepad && show_default;
-    if (menu_open) return show_default || ever_touched;
     if (!show_default && !ever_touched) return 0;
     if (!gamepad || mode == TOUCH_ON) return 1;
     return ever_touched && SDL_GetTicks() - last_touch < SHOW_MS;

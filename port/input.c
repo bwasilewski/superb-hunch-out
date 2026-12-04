@@ -183,6 +183,9 @@ void input_dump_defaults(FILE *out) {
                  "# joy: is only used for controllers SDL has no mapping for (see --list-pads).\n\n%s", default_cfg);
 }
 
+static int face_mode;      /* 0 auto, 1 swapped, 2 normal (the FACE_* values in settings.h) */
+void input_set_face_mode(int mode) { face_mode = mode; }
+
 static int pad_source(int src) {
     if (!gc) return 0;
     SDL_GameControllerType t = SDL_GameControllerGetType(gc);
@@ -191,6 +194,12 @@ static int pad_source(int src) {
         || t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
 #endif
         ;
+    if (face_mode == 1) nin = 1;
+    else if (face_mode == 2) nin = 0;
+    else if (!nin) {                                  /* Retroid handhelds label their buttons Nintendo-style but SDL has no entry for them */
+        const char *nm = SDL_GameControllerName(gc);
+        nin = nm && strstr(nm, "Retroid") != NULL;
+    }
     /* Nintendo-style pads are reported by printed label, so their A/B and X/Y are swapped
        relative to the physical position the names above refer to. */
     #define BTN(b) SDL_GameControllerGetButton(gc, b)

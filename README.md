@@ -50,7 +50,7 @@ tools/regen_port.sh                    # generates the C from your ROM and build
 build/port/spo baserom/spo_usa.sfc     # play
 ```
 
-Press **F1** (or the gamepad Home button) for the options menu. Everything in it is saved automatically.
+Press **F1** (the gamepad Home button, or hold Start + Select for half a second) for the options menu. Everything in it is saved automatically.
 
 ## Platforms
 
@@ -118,7 +118,7 @@ no game-derived code. On a Pixel 9 Pro, an unpaced run inside a bout managed 225
 
 ### Controls
 - Keyboard, gamepad and raw-joystick bindings are all rebindable, in the menu or in `input.cfg`.
-- Gamepads map by position, so a Nintendo-layout pad reports the right buttons. `--list-pads` shows what's detected.
+- Gamepads map by position, so a Nintendo-layout pad reports the right buttons. Retroid handhelds are treated the same way; if A/B/X/Y still come out swapped (Retroid's own button-layout setting can flip them), set **Face buttons** to swapped or normal in the Controls page. `--list-pads` shows what's detected.
 - Dodge is on the shoulder buttons by default, since the game ignores the SNES L/R buttons otherwise.
 - **Turbo** auto-repeat for chosen buttons, and a one-slot **macro** recorder. See [Controls](#controls).
 
@@ -180,7 +180,7 @@ To rebind anything, use **F1 → CONTROLS** (A replaces a binding, Y adds one) o
 
 ## The options menu
 
-Open it with F1 or the gamepad Home button (or the Back button on Android). The top level lists pages. Up and Down
+Open it with F1, the gamepad Home button, or by holding Start and Select together for half a second (or the Back button on Android). The Start + Select hold works with the touch controls off. The top level lists pages. Up and Down
 choose, A opens a page, and B or Esc goes back one level (from the top level it closes the menu). Inside a page, Left and
 Right change the value and A confirms. Everything is saved automatically.
 
@@ -188,7 +188,7 @@ Right change the value and A confirms. Everything is saved automatically.
 |---|---|
 | Video | Aspect (auto, 8:7, 4:3, 16:9), Filter, Integer scale |
 | Audio | Volume, Interpolation, Low pass, Stereo |
-| Controls | Touch controls (auto, on, off), Buttons (the rebinding screen), Turbo, Turbo keys, Turbo speed, Macro |
+| Controls | Touch controls (auto, on, off), Face buttons (auto, swapped, normal), Buttons (the rebinding screen), Turbo, Turbo keys, Turbo speed, Macro |
 | Gameplay | Rewind (off, 10, 20, 40 or 60 seconds), Fast forward (2x, 4x, 8x), Auto pause, Inf stamina, RAM patches |
 | Colors | Gloves and Shorts (presets, or A for a custom RGB colour), Reset colors |
 | Reset game, Quit game | Each asks yes or no first |
@@ -201,7 +201,7 @@ edit them by hand. Each one has a command-line override. Set `SPO_CONFIG_DIR` to
 | File | Contents |
 |---|---|
 | `input.cfg` | Button and action bindings |
-| `video.cfg` | Filter, aspect, integer scale, rewind length, fast-forward speed, auto-pause, touch controls (an old `widescreen = on/off` line is still read) |
+| `video.cfg` | Filter, aspect, integer scale, rewind length, fast-forward speed, auto-pause, touch controls, face buttons (an old `widescreen = on/off` line is still read) |
 | `colors.cfg` | Gloves and shorts colours |
 | `audio.cfg` | Volume, interpolation, low-pass, stereo width, voice mutes |
 | `cheats.cfg` | Infinite stamina, custom RAM patches |

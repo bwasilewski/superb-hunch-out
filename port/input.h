@@ -57,6 +57,9 @@ void input_reset_bindings(void);   /* defaults for everything, saved */
 
 /* True while a game controller or joystick is attached and in use. */
 int input_pad_present(void);
+/* How the controller's face buttons map to the SNES diamond: FACE_AUTO (by controller type and name), FACE_SWAP (it
+   reports buttons by printed label, Nintendo-style: A on the right) or FACE_NORMAL (Xbox-style: A at the bottom). */
+void input_set_face_mode(int mode);
 
 /* Call for SDL_JOYDEVICEADDED / SDL_JOYDEVICEREMOVED events. */
 void input_device_event(const SDL_Event *e);

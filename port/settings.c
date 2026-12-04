@@ -9,8 +9,10 @@
 #include <sys/stat.h>
 #include "compat.h"
 
-Settings settings = { FILTER_SHARP, ASPECT_AUTO, 0, 20, 4, 0, TOUCH_AUTO };
+Settings settings = { FILTER_SHARP, ASPECT_AUTO, 0, 20, 4, 0, TOUCH_AUTO, FACE_AUTO };
 static const char *touch_names[TOUCH_COUNT] = { "auto", "on", "off" };
+static const char *face_names[FACE_COUNT] = { "auto", "swapped", "normal" };
+const char *face_mode_name(int m) { return m >= 0 && m < FACE_COUNT ? face_names[m] : "?"; }
 const char *touch_mode_name(int m) { return m >= 0 && m < TOUCH_COUNT ? touch_names[m] : "?"; }
 static char cfg_file[1024];
 
@@ -48,6 +50,10 @@ void settings_init(const char *path) {
         } else if (!strcmp(key, "widescreen")) {       /* the old on/off setting: on = pick from the screen, off = the original 8:7 */
             int on;
             if (!parse_bool(val, &on)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln); else settings.aspect = on ? ASPECT_AUTO : ASPECT_8_7;
+        } else if (!strcmp(key, "face_buttons")) {
+            int v = -1;
+            for (int i = 0; i < FACE_COUNT; i++) if (!strcasecmp(val, face_names[i])) v = i;
+            if (v < 0) fprintf(stderr, "%s:%d: face_buttons must be auto, swapped or normal\n", cfg_file, ln); else settings.face_buttons = v;
         } else if (!strcmp(key, "touch_controls")) {
             int v = -1;
             for (int i = 0; i < TOUCH_COUNT; i++) if (!strcasecmp(val, touch_names[i])) v = i;
@@ -73,11 +79,12 @@ void settings_save(void) {
     fprintf(f, "# Video settings (also changeable in the F1 menu).\n"
                "# filter: nearest | smooth | sharp | scanlines | crt\n"
                "# aspect: auto | 8:7 | 4:3 | 16:9 (auto picks from the screen's shape)\n"
+               "# face_buttons: auto | swapped | normal (swapped: the pad reports A/B/X/Y by label, as Nintendo pads do)\n"
                "# touch_controls: auto | on | off (auto hides them while a gamepad is attached)\n"
                "# rewind: seconds of history to keep (0 = off)\n"
                "# fast_forward: speed while the button is held (2, 4 or 8)\n"
-               "filter = %s\naspect = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\ntouch_controls = %s\n",
+               "filter = %s\naspect = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\ntouch_controls = %s\nface_buttons = %s\n",
             filter_name(settings.filter), aspect_name(settings.aspect), settings.integer_scale ? "on" : "off", settings.rewind,
-            settings.fast_forward, settings.pause_unfocused ? "on" : "off", touch_mode_name(settings.touch_controls));
+            settings.fast_forward, settings.pause_unfocused ? "on" : "off", touch_mode_name(settings.touch_controls), face_mode_name(settings.face_buttons));
     if (!fio_commit(f, cfg_file)) fprintf(stderr, "settings: cannot write %s\n", cfg_file);
 }
