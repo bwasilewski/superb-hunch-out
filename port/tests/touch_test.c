@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../touch.h"
+#include "../settings.h"
 
 static void finger(int type, int id, float x, float y) {
     SDL_Event e; SDL_zero(e);
@@ -53,6 +54,27 @@ int main(void) {
     assert(touch_buttons() == 0);
     finger(SDL_FINGERMOTION, 4, 0.9f, 0.67f);   /* a stray motion event for the forgotten finger changes nothing */
     assert(touch_buttons() == 0);
+    /* the touch_controls setting */
+    float ax = (1920 - 0.30f * 1080 + 0.155f * 1080) / 1920;
+    touch_set_mode(TOUCH_AUTO); touch_set_gamepad(1);
+    assert(!touch_visible(1, 0) || SDL_GetTicks() - 0 < 10000);       /* auto: a touch just happened, so they are back for a while */
+    touch_set_mode(TOUCH_ON);
+    assert(touch_visible(1, 0) && touch_visible(0, 0));               /* on: shown even with a gamepad */
+    touch_set_mode(TOUCH_OFF);
+    assert(!touch_visible(0, 0) && !touch_visible(1, 0));             /* off: never during play */
+    finger(SDL_FINGERDOWN, 5, ax, 0.67f);
+    assert(touch_buttons() == 0);                                     /* and touches press nothing */
+    finger(SDL_FINGERUP, 5, ax, 0.67f);
+    touch_set_menu_open(1); touch_set_gamepad(0);
+    assert(touch_visible(0, 1));                                      /* off, no gamepad, menu open: shown so it can be turned back on */
+    finger(SDL_FINGERDOWN, 6, ax, 0.67f);
+    assert(touch_buttons() & 0x0080);
+    finger(SDL_FINGERUP, 6, ax, 0.67f);
+    touch_set_gamepad(1);
+    assert(!touch_visible(1, 1));                                     /* a gamepad can drive the menu: stays hidden */
+    finger(SDL_FINGERDOWN, 7, ax, 0.67f);
+    assert(touch_buttons() == 0);
+    touch_set_menu_open(0); touch_set_mode(TOUCH_AUTO);
     SDL_Quit();
     printf("touch test: ok\n");
     return 0;

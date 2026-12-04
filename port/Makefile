@@ -12,7 +12,7 @@ SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null) -lm
 
 all: $(BUILD)/spo $(BUILD)/runner_recomp
 
-$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(OBJ)/touch.o $(OBJ)/fio.o $(OBJ)/sha1.o $(CORE_OBJS)
+$(BUILD)/spo: $(OBJ)/main.o $(OBJ)/input.o $(OBJ)/colors.o $(OBJ)/menu.o $(OBJ)/settings.o $(OBJ)/aspect.o $(OBJ)/audio.o $(OBJ)/hooks.o $(OBJ)/turbo.o $(OBJ)/filter.o $(OBJ)/rewind.o $(OBJ)/png.o $(OBJ)/touch.o $(OBJ)/fio.o $(OBJ)/sha1.o $(CORE_OBJS)
 	$(CC) -o $@ $^ $(SDL_LIBS)
 
 $(BUILD)/runner_recomp: $(OBJ)/runner_r.o $(CORE_OBJS)
@@ -102,13 +102,21 @@ test-core: $(BUILD)/core_test
 .PHONY: test-core
 
 # touch controls with synthetic finger events (SDL's dummy video driver, no window)
-$(BUILD)/touch_test: tests/touch_test.c touch.c touch.h font5x7.h
+$(BUILD)/touch_test: tests/touch_test.c touch.c touch.h font5x7.h settings.h
 	@mkdir -p $(BUILD)
 	$(CC) -O1 -Wall -I. $(SDL_CFLAGS) -o $@ tests/touch_test.c touch.c $(SDL_LIBS)
 test-touch: $(BUILD)/touch_test
 	SDL_VIDEODRIVER=dummy $(BUILD)/touch_test
 .PHONY: test-touch
 
+# the aspect-ratio choice (no SDL)
+$(BUILD)/aspect_test: tests/aspect_test.c aspect.c aspect.h
+	@mkdir -p $(BUILD)
+	$(CC) -O1 -Wall -I. -o $@ tests/aspect_test.c aspect.c -lm
+test-aspect: $(BUILD)/aspect_test
+	$(BUILD)/aspect_test
+.PHONY: test-aspect
+
 # everything that can run here: the tests that need the ROM or the downloaded vectors skip or are separate targets
-test-all: test-input test-turbo test-fio test-core test-touch test-rewind test-audio test-hooks fuzz
+test-all: test-aspect test-input test-turbo test-fio test-core test-touch test-rewind test-audio test-hooks fuzz
 .PHONY: test-all

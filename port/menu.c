@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "ppu.h"
 #include "settings.h"
+#include "aspect.h"
 #include "audio.h"
 #include "hooks.h"
 #include "turbo.h"
@@ -14,10 +15,26 @@
 enum { PAD_B = 0x8000, PAD_Y = 0x4000, PAD_START = 0x1000, PAD_UP = 0x0800, PAD_DOWN = 0x0400, PAD_LEFT = 0x0200,
        PAD_RIGHT = 0x0100, PAD_A = 0x0080 };
 
-enum { ROW_GLOVES, ROW_SHORTS, ROW_FILTER, ROW_WIDE, ROW_INTEGER, ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH, ROW_STAMINA, ROW_CUSTOMRAM, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO, ROW_CONTROLS, ROW_RESET, ROW_RESETGAME, ROW_QUIT, ROW_CLOSE, ROWS };
-static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "FILTER", "WIDESCREEN", "INTEGER SCALE", "REWIND", "FAST FORWARD", "AUTO PAUSE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO", "INF STAMINA", "RAM PATCHES", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "CONTROLS", "RESET COLORS", "RESET GAME", "QUIT GAME", "CLOSE" };
-#define MAIN_VISIBLE 9
-static int main_scroll;
+/* Rows are grouped by page; the rows of a page are contiguous. The top level lists the pages, then Reset / Quit / Close. */
+enum { ROW_GLOVES, ROW_SHORTS, ROW_RESET,                                   /* Colors */
+       ROW_ASPECT, ROW_FILTER, ROW_INTEGER,                                 /* Video */
+       ROW_VOLUME, ROW_INTERP, ROW_LOWPASS, ROW_WIDTH,                      /* Audio */
+       ROW_TOUCH, ROW_CONTROLS, ROW_TURBO, ROW_TURBOKEYS, ROW_TURBORATE, ROW_MACRO,   /* Controls */
+       ROW_REWIND, ROW_FAST, ROW_AUTOPAUSE, ROW_STAMINA, ROW_CUSTOMRAM,     /* Gameplay */
+       ROW_RESETGAME, ROW_QUIT, ROW_CLOSE, ROWS };
+static const char *row_label[ROWS] = { "GLOVES", "SHORTS", "RESET COLORS", "ASPECT", "FILTER", "INTEGER SCALE", "VOLUME", "INTERPOLATION", "LOW PASS", "STEREO",
+    "TOUCH CONTROLS", "BUTTONS", "TURBO", "TURBO KEYS", "TURBO SPEED", "MACRO", "REWIND", "FAST FORWARD", "AUTO PAUSE", "INF STAMINA", "RAM PATCHES",
+    "RESET GAME", "QUIT GAME", "CLOSE" };
+enum { PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, PAGE_GAMEPLAY, PAGE_COLORS, PAGES };
+static const char *page_name[PAGES] = { "VIDEO", "AUDIO", "CONTROLS", "GAMEPLAY", "COLORS" };
+static const int page_first[PAGES] = { ROW_ASPECT, ROW_VOLUME, ROW_TOUCH, ROW_REWIND, ROW_GLOVES };
+static const int page_count[PAGES] = { 3, 4, 6, 5, 3 };
+#define TOP_ROWS (PAGES + 3)                        /* the pages, then Reset game, Quit game, Close */
+static int top_row(int t) { return t < PAGES ? -1 : ROW_RESETGAME + (t - PAGES); }
+static int page = -1;                               /* -1 = the top level, else the page being shown */
+static int top_sel;                                 /* the highlighted top-level entry (kept while a page is open) */
+static int resolved_aspect = ASPECT_16_9;           /* what Auto picked, for the row's label */
+void menu_set_resolved_aspect(int a) { resolved_aspect = a; }
 static const int rewind_choices[] = { 0, 10, 20, 40, 60 };      /* seconds of history */
 #define ROW_H 17
 
@@ -34,7 +51,7 @@ static int entry_preset, entry_rgb;                /* what to restore if the cus
 static uint16_t prev_pad;
 static int hold_bit, hold_frames;
 
-void menu_open(void) { is_open = 1; sel = 0; main_scroll = 0; custom_mode = 0; ctl_mode = 0; confirm = 0; prev_pad = 0xFFFF; hold_bit = 0; }
+void menu_open(void) { is_open = 1; sel = 0; page = -1; top_sel = 0; custom_mode = 0; ctl_mode = 0; confirm = 0; prev_pad = 0xFFFF; hold_bit = 0; }
 void menu_close(void) { is_open = 0; custom_mode = 0; ctl_mode = 0; confirm = 0; }
 int menu_capturing(void) { return is_open && ctl_mode == 2; }
 int menu_active(void) { return is_open; }
@@ -81,25 +98,28 @@ static void change_audio(int row, int dir) {
 
 /* Change one of the video rows by 'dir' (+1/-1; toggles just flip). */
 static int change_video(int row, int dir) {
-    if (row == ROW_FILTER) settings.filter = (settings.filter + dir + FILTER_COUNT) % FILTER_COUNT;
-    else if (row == ROW_WIDE) settings.widescreen = !settings.widescreen;
+    int redraw = 0;
+    if (row == ROW_FILTER) { settings.filter = (settings.filter + dir + FILTER_COUNT) % FILTER_COUNT; redraw = 1; }
+    else if (row == ROW_ASPECT) { settings.aspect = (settings.aspect + dir + ASPECT_COUNT) % ASPECT_COUNT; redraw = 1; }
+    else if (row == ROW_INTEGER) { settings.integer_scale = !settings.integer_scale; redraw = 1; }
+    else if (row == ROW_TOUCH) settings.touch_controls = (settings.touch_controls + dir + TOUCH_COUNT) % TOUCH_COUNT;
     else if (row == ROW_REWIND) {
         int n = (int)(sizeof rewind_choices / sizeof *rewind_choices), cur = 0;
         for (int i = 0; i < n; i++) if (rewind_choices[i] <= settings.rewind) cur = i;     /* nearest choice at or below the saved value */
         settings.rewind = rewind_choices[(cur + dir + n) % n];
+        redraw = 1;
     }
     else if (row == ROW_FAST) {
         int n = 3, cur = 1;
         for (int i = 0; i < n; i++) if (fast_choices[i] == settings.fast_forward) cur = i;
         settings.fast_forward = fast_choices[(cur + dir + n) % n];
-        settings_save();
-        return 0;
     }
-    else if (row == ROW_AUTOPAUSE) { settings.pause_unfocused = !settings.pause_unfocused; settings_save(); return 0; }
-    else settings.integer_scale = !settings.integer_scale;
+    else if (row == ROW_AUTOPAUSE) settings.pause_unfocused = !settings.pause_unfocused;
     settings_save();
-    return MENU_VIDEO_CHANGED;
+    return redraw ? MENU_VIDEO_CHANGED : 0;
 }
+/* the rows kept in settings (video.cfg) */
+static int is_setting_row(int r) { return r == ROW_ASPECT || r == ROW_FILTER || r == ROW_INTEGER || r == ROW_TOUCH || (r >= ROW_REWIND && r <= ROW_AUTOPAUSE); }
 
 int menu_update(uint16_t pad, int esc) {
     if (!is_open) return 0;
@@ -143,35 +163,45 @@ int menu_update(uint16_t pad, int esc) {
             else colors_set_rgb555_ex(custom_which, entry_rgb, 1);
             custom_mode = 0; changed = MENU_COLORS_CHANGED;
         }
+    } else if (page < 0) {                            /* the top level: pick a page */
+        if (fire(pad, PAD_UP)) top_sel = (top_sel + TOP_ROWS - 1) % TOP_ROWS;
+        if (fire(pad, PAD_DOWN)) top_sel = (top_sel + 1) % TOP_ROWS;
+        if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) {
+            int r = top_row(top_sel);
+            if (r < 0) { page = top_sel; sel = page_first[page]; }
+            else if (r == ROW_CLOSE) menu_close();
+            else if (fire(pad, PAD_A) || fire(pad, PAD_START)) confirm = r;
+        } else if (fire(pad, PAD_B) || esc) menu_close();
     } else {
-        if (fire(pad, PAD_UP)) sel = (sel + ROWS - 1) % ROWS;
-        if (fire(pad, PAD_DOWN)) sel = (sel + 1) % ROWS;
-        if (sel < main_scroll) main_scroll = sel;
-        if (sel >= main_scroll + MAIN_VISIBLE) main_scroll = sel - MAIN_VISIBLE + 1;
+        int first = page_first[page], n = page_count[page];
+        if (fire(pad, PAD_UP)) sel = first + (sel - first + n - 1) % n;
+        if (fire(pad, PAD_DOWN)) sel = first + (sel - first + 1) % n;
         if (sel <= ROW_SHORTS) {
             if (fire(pad, PAD_LEFT)) { cycle_preset(sel, -1); changed = MENU_COLORS_CHANGED; }
             if (fire(pad, PAD_RIGHT)) { cycle_preset(sel, 1); changed = MENU_COLORS_CHANGED; }
             if (fire(pad, PAD_A) || fire(pad, PAD_START)) enter_custom(sel);
-        } else if (sel <= ROW_AUTOPAUSE) {
+        } else if (sel == ROW_RESET) {
+            if (fire(pad, PAD_A) || fire(pad, PAD_START)) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = MENU_COLORS_CHANGED; }
+        } else if (is_setting_row(sel)) {
             if (fire(pad, PAD_LEFT)) changed = change_video(sel, -1);
             if (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) changed |= change_video(sel, 1);
         } else if (sel <= ROW_WIDTH) {
             if (fire(pad, PAD_LEFT)) change_audio(sel, -1);
             if (fire(pad, PAD_RIGHT) || ((sel == ROW_INTERP || sel == ROW_LOWPASS) && (fire(pad, PAD_A) || fire(pad, PAD_START)))) change_audio(sel, 1);
-        } else if (sel <= ROW_CUSTOMRAM) {
+        } else if (sel == ROW_STAMINA || sel == ROW_CUSTOMRAM) {
             if (fire(pad, PAD_LEFT) || fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) {
                 if (sel == ROW_STAMINA) cheats.infinite_stamina = !cheats.infinite_stamina;
                 else if (hooks_custom_count()) cheats.custom_ram = !cheats.custom_ram;
                 hooks_save();
             }
-        } else if (sel <= ROW_MACRO) {
+        } else if (sel >= ROW_TURBO && sel <= ROW_MACRO) {
             int dir = fire(pad, PAD_LEFT) ? -1 : (fire(pad, PAD_RIGHT) || fire(pad, PAD_A) || fire(pad, PAD_START)) ? 1 : 0;
             if (dir) {
                 if (sel == ROW_TURBO) { turbo_cfg.enabled = !turbo_cfg.enabled; turbo_reset(); }
                 else if (sel == ROW_TURBOKEYS) {
-                    int n = turbo_preset_count, cur = 0;
-                    for (int i = 0; i < n; i++) if (turbo_presets[i] == turbo_cfg.mask) cur = i;
-                    turbo_cfg.mask = turbo_presets[(cur + dir + n) % n];
+                    int cnt = turbo_preset_count, cur = 0;
+                    for (int i = 0; i < cnt; i++) if (turbo_presets[i] == turbo_cfg.mask) cur = i;
+                    turbo_cfg.mask = turbo_presets[(cur + dir + cnt) % cnt];
                 } else if (sel == ROW_TURBORATE) {
                     turbo_cfg.rate += -dir;                          /* a smaller number of frames is faster, so right = faster */
                     if (turbo_cfg.rate < 1) turbo_cfg.rate = 1;
@@ -181,12 +211,8 @@ int menu_update(uint16_t pad, int esc) {
             }
         } else if (sel == ROW_CONTROLS) {
             if (fire(pad, PAD_A) || fire(pad, PAD_START) || fire(pad, PAD_RIGHT)) { ctl_mode = 1; ctl_sel = 0; ctl_scroll = 0; }
-        } else if (fire(pad, PAD_A) || fire(pad, PAD_START)) {
-            if (sel == ROW_RESET) { colors_set_preset(0, 0); colors_set_preset(1, 0); changed = MENU_COLORS_CHANGED; }
-            else if (sel == ROW_RESETGAME || sel == ROW_QUIT) confirm = sel;
-            else menu_close();
         }
-        if (is_open && (fire(pad, PAD_B) || esc)) menu_close();
+        if (is_open && page >= 0 && (fire(pad, PAD_B) || esc)) page = -1;      /* back to the top level */
     }
     prev_pad = pad;
     return changed;
@@ -269,14 +295,18 @@ void menu_draw(uint32_t *ov, int w, int h) {
         }
         return;
     }
-    text(&c, px + (pw - text_w("OPTIONS", 2)) / 2, py + 9, "OPTIONS", GOLD, 2);
+    const char *title = page < 0 ? "OPTIONS" : page_name[page];
+    text(&c, px + (pw - text_w(title, 2)) / 2, py + 9, title, GOLD, 2);
 
     if (!custom_mode) {
-        for (int k = 0; k < MAIN_VISIBLE && main_scroll + k < ROWS; k++) {
-            int i = main_scroll + k;
+        int first = page < 0 ? 0 : page_first[page], n = page < 0 ? TOP_ROWS : page_count[page];
+        for (int k = 0; k < n; k++) {
+            int i = page < 0 ? (top_row(k) < 0 ? -1 : top_row(k)) : first + k;
+            int cur = page < 0 ? k == top_sel : i == sel;
             int ry = py + 30 + k * ROW_H;
-            if (i == sel) rect(&c, px + 6, ry - 3, pw - 12, 15, SELBG);
-            text(&c, px + 14, ry, row_label[i], i == sel ? TXT : DIM, 1);
+            if (cur) rect(&c, px + 6, ry - 3, pw - 12, 15, SELBG);
+            text(&c, px + 14, ry, page < 0 && i < 0 ? page_name[k] : row_label[i], cur ? TXT : DIM, 1);
+            if (page < 0) { if (i < 0) text(&c, px + pw - 20, ry, ">", cur ? GOLD : DIM, 1); continue; }
             if (i <= ROW_SHORTS) {
                 char val[32];
                 int pi = colors_preset_index(i);
@@ -284,55 +314,53 @@ void menu_draw(uint32_t *ov, int w, int h) {
                 else snprintf(val, sizeof val, "CUSTOM");
                 int vw = text_w(val, 1);
                 int cx = px + 112;                                   /* value column centre */
-                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+                if (cur) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
                 text(&c, cx - vw / 2, ry, val, TXT, 1);
                 ramp(&c, px + pw - 14 - 51, ry - 2, i);
-            } else if (i <= ROW_AUTOPAUSE) {
-                char rw[16], ff[8]; snprintf(rw, sizeof rw, settings.rewind ? "%d SEC" : "OFF", settings.rewind);
-                snprintf(ff, sizeof ff, "%dX", settings.fast_forward);
-                const char *val = i == ROW_FILTER ? filter_name(settings.filter)
-                                : i == ROW_WIDE ? (settings.widescreen ? "ON" : "OFF")
-                                : i == ROW_REWIND ? rw
-                                : i == ROW_FAST ? ff
-                                : i == ROW_AUTOPAUSE ? (settings.pause_unfocused ? "ON" : "OFF")
-                                : (settings.integer_scale ? "ON" : "OFF");
-                int vw = text_w(val, 1), cx = px + 112 + 20;
-                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
-                text(&c, cx - vw / 2, ry, val, TXT, 1);
-            } else if (i <= ROW_WIDTH) {
-                char val[24];
-                if (i == ROW_VOLUME) snprintf(val, sizeof val, audio_cfg.volume == 0 ? "OFF" : "%d", audio_cfg.volume);
-                else if (i == ROW_INTERP) snprintf(val, sizeof val, "%s", audio_cfg.interp ? audio_interp_name(audio_cfg.interp) : "ORIGINAL");
-                else if (i == ROW_LOWPASS) snprintf(val, sizeof val, "%s", audio_lowpass_name(audio_cfg.lowpass));
-                else if (audio_cfg.width == 100) snprintf(val, sizeof val, "NORMAL");
+                continue;
+            }
+            if (i == ROW_RESET || i == ROW_CONTROLS) continue;      /* actions: no value */
+            char val[40] = "";
+            if (i == ROW_ASPECT) {
+                if (settings.aspect == ASPECT_AUTO) snprintf(val, sizeof val, "AUTO (%s)", resolved_aspect == ASPECT_16_9 ? "WIDE" : aspect_name(resolved_aspect));
+                else snprintf(val, sizeof val, "%s", aspect_name(settings.aspect));
+            }
+            else if (i == ROW_FILTER) snprintf(val, sizeof val, "%s", filter_name(settings.filter));
+            else if (i == ROW_INTEGER) snprintf(val, sizeof val, "%s", settings.integer_scale ? "ON" : "OFF");
+            else if (i == ROW_TOUCH) snprintf(val, sizeof val, "%s", touch_mode_name(settings.touch_controls));
+            else if (i == ROW_REWIND) snprintf(val, sizeof val, settings.rewind ? "%d SEC" : "OFF", settings.rewind);
+            else if (i == ROW_FAST) snprintf(val, sizeof val, "%dX", settings.fast_forward);
+            else if (i == ROW_AUTOPAUSE) snprintf(val, sizeof val, "%s", settings.pause_unfocused ? "ON" : "OFF");
+            else if (i == ROW_VOLUME) snprintf(val, sizeof val, audio_cfg.volume == 0 ? "OFF" : "%d", audio_cfg.volume);
+            else if (i == ROW_INTERP) snprintf(val, sizeof val, "%s", audio_cfg.interp ? audio_interp_name(audio_cfg.interp) : "ORIGINAL");
+            else if (i == ROW_LOWPASS) snprintf(val, sizeof val, "%s", audio_lowpass_name(audio_cfg.lowpass));
+            else if (i == ROW_WIDTH) {
+                if (audio_cfg.width == 100) snprintf(val, sizeof val, "NORMAL");
                 else if (audio_cfg.width == 0) snprintf(val, sizeof val, "MONO");
                 else snprintf(val, sizeof val, "%d", audio_cfg.width);
-                int vw = text_w(val, 1), cx = px + 112 + 20;
-                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
-                text(&c, cx - vw / 2, ry, val, TXT, 1);
-            } else if (i <= ROW_CUSTOMRAM) {
-                char val[24];
-                if (i == ROW_STAMINA) snprintf(val, sizeof val, "%s", cheats.infinite_stamina ? "ON" : "OFF");
-                else if (hooks_custom_count() == 0) snprintf(val, sizeof val, "NONE IN FILE");
-                else snprintf(val, sizeof val, "%s (%d)", cheats.custom_ram ? "ON" : "OFF", hooks_custom_count());
-                int vw = text_w(val, 1), cx = px + 112 + 20;
-                if (i == sel) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
-                text(&c, cx - vw / 2, ry, val, TXT, 1);
-            } else if (i <= ROW_MACRO) {
-                char val[40];
-                if (i == ROW_TURBO) snprintf(val, sizeof val, "%s", turbo_cfg.enabled ? "ON" : "OFF");
-                else if (i == ROW_TURBOKEYS) snprintf(val, sizeof val, "%s", turbo_mask_name(turbo_cfg.mask));
-                else if (i == ROW_TURBORATE) snprintf(val, sizeof val, "%d PER SEC", 30 / turbo_cfg.rate);
-                else if (turbo_macro_frames()) snprintf(val, sizeof val, "%d.%d SEC  A: CLEAR", turbo_macro_frames() / 60, turbo_macro_frames() % 60 * 10 / 60);
-                else snprintf(val, sizeof val, "NONE (F4 RECORDS)");
-                int vw = text_w(val, 1), cx = px + 112 + 20;
-                if (i == sel && i != ROW_MACRO) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
-                text(&c, cx - vw / 2, ry, val, TXT, 1);
             }
+            else if (i == ROW_STAMINA) snprintf(val, sizeof val, "%s", cheats.infinite_stamina ? "ON" : "OFF");
+            else if (i == ROW_CUSTOMRAM) {
+                if (hooks_custom_count() == 0) snprintf(val, sizeof val, "NONE IN FILE");
+                else snprintf(val, sizeof val, "%s (%d)", cheats.custom_ram ? "ON" : "OFF", hooks_custom_count());
+            }
+            else if (i == ROW_TURBO) snprintf(val, sizeof val, "%s", turbo_cfg.enabled ? "ON" : "OFF");
+            else if (i == ROW_TURBOKEYS) snprintf(val, sizeof val, "%s", turbo_mask_name(turbo_cfg.mask));
+            else if (i == ROW_TURBORATE) snprintf(val, sizeof val, "%d PER SEC", 30 / turbo_cfg.rate);
+            else if (i == ROW_MACRO) {
+                if (turbo_macro_frames()) snprintf(val, sizeof val, "%d.%d SEC  A: CLEAR", turbo_macro_frames() / 60, turbo_macro_frames() % 60 * 10 / 60);
+                else snprintf(val, sizeof val, "NONE (F4 RECORDS)");
+            }
+            int vw = text_w(val, 1), cx = px + 112 + 28;
+            if (cur && i != ROW_MACRO) { text(&c, cx - vw / 2 - 12, ry, "<", GOLD, 1); text(&c, cx + vw / 2 + 8, ry, ">", GOLD, 1); }
+            text(&c, cx - vw / 2, ry, val, TXT, 1);
         }
-        if (main_scroll > 0) text(&c, px + pw - 20, py + 30, "[", GOLD, 1);
-        if (main_scroll + MAIN_VISIBLE < ROWS) text(&c, px + pw - 20, py + 30 + MAIN_VISIBLE * ROW_H - 4, "]", GOLD, 1);
-        text(&c, px + 10, py + ph - 16, sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: CLOSE" : sel == ROW_CONTROLS ? "A: OPEN   B: CLOSE" : sel >= ROW_RESET ? "A: SELECT   B: CLOSE" : "</>: CHANGE   B: CLOSE", DIM, 1);
+        const char *hint = page < 0 ? "A: OPEN   B: CLOSE"
+                         : sel <= ROW_SHORTS ? "</>: COLOR   A: CUSTOM   B: BACK"
+                         : sel == ROW_RESET ? "A: RESET   B: BACK"
+                         : sel == ROW_CONTROLS ? "A: OPEN   B: BACK" : "</>: CHANGE   B: BACK";
+        if (page < 0 && top_row(top_sel) >= ROW_RESETGAME) hint = "A: SELECT   B: CLOSE";
+        text(&c, px + 10, py + ph - 16, hint, DIM, 1);
         if (confirm) {
             rect(&c, px + 14, py + 62, pw - 28, 76, 0xFF0C1030); frame(&c, px + 14, py + 62, pw - 28, 76, GOLD);
             const char *q = confirm == ROW_QUIT ? "QUIT THE GAME?" : "RESET THE GAME?";

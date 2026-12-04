@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "font5x7.h"
+#include "settings.h"             /* only the TOUCH_* constants */
 
 #define MAXF 10
 #define SHOW_MS 10000                    /* with a gamepad attached, the controls stay this long after the last touch */
@@ -11,6 +12,7 @@ typedef struct { int down; SDL_FingerID id; float x, y; int on_dpad; SDL_Keycode
 static Finger fin[MAXF];
 static int out_w = 1920, out_h = 1080, show_default, ever_touched, pic_bottom;   /* pic_bottom: where the picture ends (portrait layout) */
 static Uint32 last_touch;
+static int mode = TOUCH_AUTO, pad_now;   /* the touch_controls setting; a gamepad is attached right now */
 static int menu_is_open;               /* the options menu is up: save / load state are not offered then */
 
 /* ---- layout, in window pixels (everything scales with the window height) ---- */
@@ -98,6 +100,11 @@ void touch_init(int show_by_default) {
    FINGERUP for a finger that was down at that moment, so without this the buttons would stay held. */
 void touch_reset(void) { memset(fin, 0, sizeof fin); }
 void touch_set_menu_open(int open) { menu_is_open = open; }
+void touch_set_mode(int m) { mode = m; if (m == TOUCH_OFF) memset(fin, 0, sizeof fin); }
+void touch_set_gamepad(int present) { pad_now = present; }
+/* Off means off during play. The one exception is the options menu with no gamepad attached: a phone-only player who
+   turned the controls off must be able to turn them back on. */
+static int usable(void) { return mode != TOUCH_OFF || (menu_is_open && !pad_now); }
 
 int touch_active_layout(void) { return show_default || ever_touched; }
 int touch_portrait(void) { return out_h > out_w; }
@@ -119,6 +126,7 @@ static void push_key(SDL_Keycode k) {
 
 int touch_event(const SDL_Event *e) {
     if (e->type != SDL_FINGERDOWN && e->type != SDL_FINGERMOTION && e->type != SDL_FINGERUP) return 0;
+    if (!usable()) { memset(fin, 0, sizeof fin); return 1; }      /* swallowed: no button, and nothing else reads a finger */
     ever_touched = 1;
     last_touch = SDL_GetTicks();
     const SDL_TouchFingerEvent *t = &e->tfinger;
@@ -188,9 +196,10 @@ int touch_fast_held(void) { return held_circle(&L.ff); }
 int touch_rewind_held(void) { return held_circle(&L.rew); }
 
 int touch_visible(int gamepad, int menu_open) {
+    if (mode == TOUCH_OFF) return menu_open && !gamepad && show_default;
     if (menu_open) return show_default || ever_touched;
     if (!show_default && !ever_touched) return 0;
-    if (!gamepad) return 1;
+    if (!gamepad || mode == TOUCH_ON) return 1;
     return ever_touched && SDL_GetTicks() - last_touch < SHOW_MS;
 }
 

@@ -81,8 +81,11 @@ along with settings, saves and screenshots.
 
 **Touch controls.** A D-pad, A/B/X/Y, L/R (dodge) and Start/Select, plus small buttons for rewind, fast-forward, save
 state, load state and the menu. In landscape they sit over the sides of the picture. In portrait the picture goes at the
-top, shown in 4:3 whatever your widescreen setting is, and the controls go below it. They hide while a gamepad is
-attached, and come back for a few seconds when you touch the screen. The Android Back button opens the options menu.
+top and the controls go below it. By default they hide while a gamepad is attached, and come back for a few seconds
+when you touch the screen. The **Touch controls** option (Controls page) can set them to always on or always off. Off
+is for handhelds with built-in controls (a Retroid Pocket, an AYN Thor) and clamshell grips: nothing is drawn, touches
+do nothing, and in portrait the picture still sits at the top of the screen where the grip doesn't cover it. With no
+gamepad detected they still appear while the options menu is open, so they can be turned back on. The Android Back button opens the options menu.
 The save, load and menu buttons act when you lift your finger while still on them, so a stray touch or a slide off the
 button does nothing, and save and load are ignored while the menu is open.
 
@@ -94,9 +97,13 @@ no game-derived code. On a Pixel 9 Pro, an unpaced run inside a bout managed 225
 ## Features
 
 ### Picture
-- **Widescreen**: 16:9 by default, any ratio with `--widescreen W:H`, toggle with F10. The PPU renders the extra width
-  itself and the ring backdrop slides so the wide view never runs off the artwork. It never changes game state, and at
-  4:3 the output is byte-identical to the original. Ratios wider than about 19:9 would run past the backdrop art.
+- **Aspect ratio**: Auto by default, or 8:7, 4:3 or 16:9 (F10 cycles, `--aspect`). 8:7 is the original pixels
+  unstretched, 4:3 is the shape the game had on a TV, and 16:9 adds extra picture on the sides. Auto looks at the screen:
+  portrait or near 8:7 (such as the AYN Thor's lower screen) gets 8:7, near 4:3 gets 4:3, and anything wider gets a
+  widescreen picture that matches it, up to about 19:9 (wider screens get thin bars). On Android it follows rotation
+  and moving between screens. The PPU renders the extra width itself and the ring backdrop slides so the wide view
+  never runs off the artwork. It never changes game state, and at 8:7 and 4:3 the output is byte-identical to the
+  original. Any ratio with `--widescreen W:H`; ratios wider than about 19:9 would run past the backdrop art.
 - **Filters**: nearest, smooth, sharp, scanlines and CRT (F3 cycles). **Integer scaling** with black borders.
 - **Glove and shorts colours**: pick a preset or build an RGB colour with a live preview. Recolouring happens at render
   time and only in fights. F6 and F7 cycle, Shift goes backwards.
@@ -147,7 +154,7 @@ records can keep them apart.
 | F5 / F9 | Save / load state in the chosen slot |
 | F3 | Next picture filter |
 | F6 / F7 | Next gloves / shorts colour (Shift for previous) |
-| F10 | Widescreen on / off |
+| F10 | Next aspect ratio (auto, 8:7, 4:3, 16:9) |
 | F11 | Fullscreen |
 | F12 | Screenshot |
 | F2 | Turbo on / off |
@@ -173,21 +180,17 @@ To rebind anything, use **F1 → CONTROLS** (A replaces a binding, Y adds one) o
 
 ## The options menu
 
-Open it with F1 or the gamepad Home button. Up and Down choose a row, Left and Right change the value, A confirms, and
-B or Esc backs out.
+Open it with F1 or the gamepad Home button (or the Back button on Android). The top level lists pages. Up and Down
+choose, A opens a page, and B or Esc goes back one level (from the top level it closes the menu). Inside a page, Left and
+Right change the value and A confirms. Everything is saved automatically.
 
-| Row | What it does |
+| Page | Rows |
 |---|---|
-| Gloves, Shorts | Colour presets, or A for a custom RGB colour |
-| Filter, Widescreen, Integer scale | Picture settings |
-| Rewind | History length: off, 10, 20, 40 or 60 seconds |
-| Fast forward | 2x, 4x or 8x |
-| Auto pause | Pause when the window loses focus |
-| Volume, Interpolation, Low pass, Stereo | Audio |
-| Inf stamina, RAM patches | Cheats |
-| Turbo, Turbo keys, Turbo speed, Macro | Turbo and the macro slot |
-| Controls | The rebinding screen |
-| Reset colors | Back to the game's own colours |
+| Video | Aspect (auto, 8:7, 4:3, 16:9), Filter, Integer scale |
+| Audio | Volume, Interpolation, Low pass, Stereo |
+| Controls | Touch controls (auto, on, off), Buttons (the rebinding screen), Turbo, Turbo keys, Turbo speed, Macro |
+| Gameplay | Rewind (off, 10, 20, 40 or 60 seconds), Fast forward (2x, 4x, 8x), Auto pause, Inf stamina, RAM patches |
+| Colors | Gloves and Shorts (presets, or A for a custom RGB colour), Reset colors |
 | Reset game, Quit game | Each asks yes or no first |
 
 ## Configuration files
@@ -198,7 +201,7 @@ edit them by hand. Each one has a command-line override. Set `SPO_CONFIG_DIR` to
 | File | Contents |
 |---|---|
 | `input.cfg` | Button and action bindings |
-| `video.cfg` | Filter, widescreen, integer scale, rewind length, fast-forward speed, auto-pause |
+| `video.cfg` | Filter, aspect, integer scale, rewind length, fast-forward speed, auto-pause, touch controls (an old `widescreen = on/off` line is still read) |
 | `colors.cfg` | Gloves and shorts colours |
 | `audio.cfg` | Volume, interpolation, low-pass, stereo width, voice mutes |
 | `cheats.cfg` | Infinite stamina, custom RAM patches |
@@ -244,10 +247,11 @@ build/port/spo ROM [options]
 |---|---|
 | `--scale N` | Initial window scale |
 | `--vsync` | Use the display's vertical sync |
-| `--par` | Stretch to the SNES pixel aspect ratio |
+| `--aspect auto\|8:7\|4:3\|16:9\|W:H` | Picture shape (`--par` is the old name for 4:3) |
+| `--touch auto\|on\|off` | On-screen touch controls |
 | `--interp` | Interpreter only, no recompiled blocks. Slower, for comparison |
 | `--force` | Run a ROM whose SHA-1 isn't the expected USA release on the recompiled code anyway (normally refused, since the blocks only match that ROM; `--interp` accepts any ROM, with a warning) |
-| `--widescreen [W:H]`, `--no-widescreen` | Widescreen ratio, or the original 4:3 |
+| `--widescreen [W:H]`, `--no-widescreen` | Widescreen at a ratio (16:9 by default), or the original 8:7 |
 | `--filter nearest\|smooth\|sharp\|scanlines\|crt` | Picture filter |
 | `--integer-scale`, `--no-integer-scale` | Whole-number scale factors only |
 | `--rewind SECONDS` | History length |
@@ -381,7 +385,8 @@ and `--frames N` for the fuzz runs.
 | `make -C port test-turbo` | Turbo and macro logic |
 | `make -C port test-fio` | Atomic file writes, text helpers, and the SHA-1 used to recognise the ROM |
 | `make -C port test-core` | Save-state validation and the NMI flag's lifetime (no ROM needed) |
-| `make -C port test-touch` | Touch controls with synthetic finger events (save / load act on lift, focus-loss reset) |
+| `make -C port test-aspect` | What Auto picks for portrait, near-8:7, 4:3, 16:9 and 20:9 screens, and the fixed shapes |
+| `make -C port test-touch` | Touch controls with synthetic finger events (save / load act on lift, focus-loss reset, the on / off / auto setting) |
 | `make -C port test-all` | All of the port's tests and the block fuzz that can run on this machine |
 | `make test` | The checks CI runs: conformance vectors plus the port tests that need neither ROM nor generated code |
 | `tools/lockstep.sh` | Per-frame comparison of recompiled against interpreter (see [Verification](#verification)) |

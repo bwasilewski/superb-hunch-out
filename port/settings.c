@@ -1,6 +1,7 @@
 #include "platform.h"
 #include "settings.h"
 #include "fio.h"
+#include "aspect.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,8 +9,9 @@
 #include <sys/stat.h>
 #include "compat.h"
 
-Settings settings = { FILTER_SHARP, 1, 0, 20, 4, 0 };
-int settings_wide_override = -1;
+Settings settings = { FILTER_SHARP, ASPECT_AUTO, 0, 20, 4, 0, TOUCH_AUTO };
+static const char *touch_names[TOUCH_COUNT] = { "auto", "on", "off" };
+const char *touch_mode_name(int m) { return m >= 0 && m < TOUCH_COUNT ? touch_names[m] : "?"; }
 static char cfg_file[1024];
 
 static const char *names[FILTER_COUNT] = { "nearest", "smooth", "sharp", "scanlines", "crt" };
@@ -40,8 +42,16 @@ void settings_init(const char *path) {
         if (!strcmp(key, "filter")) {
             int v = filter_parse(val);
             if (v < 0) fprintf(stderr, "%s:%d: unknown filter '%s'\n", cfg_file, ln, val); else settings.filter = v;
-        } else if (!strcmp(key, "widescreen")) {
-            if (!parse_bool(val, &settings.widescreen)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln);
+        } else if (!strcmp(key, "aspect")) {
+            int v = aspect_parse(val);
+            if (v < 0) fprintf(stderr, "%s:%d: aspect must be auto, 8:7, 4:3 or 16:9\n", cfg_file, ln); else settings.aspect = v;
+        } else if (!strcmp(key, "widescreen")) {       /* the old on/off setting: on = pick from the screen, off = the original 8:7 */
+            int on;
+            if (!parse_bool(val, &on)) fprintf(stderr, "%s:%d: expected on/off\n", cfg_file, ln); else settings.aspect = on ? ASPECT_AUTO : ASPECT_8_7;
+        } else if (!strcmp(key, "touch_controls")) {
+            int v = -1;
+            for (int i = 0; i < TOUCH_COUNT; i++) if (!strcasecmp(val, touch_names[i])) v = i;
+            if (v < 0) fprintf(stderr, "%s:%d: touch_controls must be auto, on or off\n", cfg_file, ln); else settings.touch_controls = v;
         } else if (!strcmp(key, "rewind")) {
             char *end; long v = strtol(val, &end, 10);
             if (end == val || *end || v < 0 || v > 120) fprintf(stderr, "%s:%d: rewind must be 0-120 seconds\n", cfg_file, ln); else settings.rewind = (int)v;
@@ -62,10 +72,12 @@ void settings_save(void) {
     if (!f) { fprintf(stderr, "settings: cannot write %s\n", cfg_file); return; }
     fprintf(f, "# Video settings (also changeable in the F1 menu).\n"
                "# filter: nearest | smooth | sharp | scanlines | crt\n"
+               "# aspect: auto | 8:7 | 4:3 | 16:9 (auto picks from the screen's shape)\n"
+               "# touch_controls: auto | on | off (auto hides them while a gamepad is attached)\n"
                "# rewind: seconds of history to keep (0 = off)\n"
                "# fast_forward: speed while the button is held (2, 4 or 8)\n"
-               "filter = %s\nwidescreen = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\n",
-            filter_name(settings.filter), (settings.widescreen || settings_wide_override == 1) ? "on" : "off", settings.integer_scale ? "on" : "off", settings.rewind,
-            settings.fast_forward, settings.pause_unfocused ? "on" : "off");
+               "filter = %s\naspect = %s\ninteger_scale = %s\nrewind = %d\nfast_forward = %d\npause_unfocused = %s\ntouch_controls = %s\n",
+            filter_name(settings.filter), aspect_name(settings.aspect), settings.integer_scale ? "on" : "off", settings.rewind,
+            settings.fast_forward, settings.pause_unfocused ? "on" : "off", touch_mode_name(settings.touch_controls));
     if (!fio_commit(f, cfg_file)) fprintf(stderr, "settings: cannot write %s\n", cfg_file);
 }

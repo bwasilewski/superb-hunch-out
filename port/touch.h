@@ -10,7 +10,8 @@
  *   - Save / load state and Menu act when the finger lifts while still on the button, by pushing the same key events as
  *     F5 / F9 / Back. Save and load are ignored while the options menu is open.
  *
- * Shown on Android unless a gamepad is attached (touching the screen brings it back for a while). On other
+ * Shown on Android unless a gamepad is attached (touching the screen brings it back for a while), or the touch_controls
+ * setting says otherwise. On other
  * platforms it appears only after the first touch event, so touchscreens work but nothing changes for everyone else. */
 #ifndef SPO_TOUCH_H
 #define SPO_TOUCH_H
@@ -32,6 +33,11 @@ int touch_event(const SDL_Event *e);
 /* Release every finger (window lost focus, app went to the background: the matching FINGERUP never arrives). */
 void touch_reset(void);
 void touch_set_menu_open(int open);
+/* The touch_controls setting (TOUCH_AUTO / TOUCH_ON / TOUCH_OFF from settings.h). Auto: hidden while a gamepad is
+   attached, back for a while after a touch. On: always shown. Off: never shown and touches do nothing, except in the
+   options menu when no gamepad is attached (so they can be turned back on). */
+void touch_set_mode(int mode);
+void touch_set_gamepad(int present);      /* call every frame */
 
 uint16_t touch_buttons(void);     /* SNES pad bits ($4218 layout) held by touch right now */
 int touch_fast_held(void);

@@ -45,7 +45,7 @@ out=build/windows
 rm -rf "$out"; mkdir -p "$out"
 SRCS="emu/cpu.c emu/spc700.c emu/dsp.c emu/snes.c emu/ppu.c emu/ppu_render.c
       port/main.c port/input.c port/colors.c port/menu.c port/settings.c port/audio.c port/hooks.c port/turbo.c
-      port/fio.c port/sha1.c port/filter.c port/rewind.c port/png.c port/touch.c port/runtime.c"
+      port/fio.c port/sha1.c port/filter.c port/rewind.c port/png.c port/touch.c port/aspect.c port/runtime.c"
 # shellcheck disable=SC2086
 "$CC" -O2 -Wall -Wno-unused-function -Wno-unused-parameter -DSPO_NO_GEN=1 -Iemu -Iport -I"$SDLX/include/SDL2" \
     -o "$out/spo.exe" $SRCS -L"$SDLX/lib" -lmingw32 -lSDL2main -lSDL2 -lm -static-libgcc -mconsole

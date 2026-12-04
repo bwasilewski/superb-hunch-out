@@ -1,10 +1,10 @@
 /* Desktop front end (SDL2): window, input, pacing, save states, SRAM.
  *
- * usage: spo ROM [--scale N] [--vsync] [--par] [--interp]
+ * usage: spo ROM [--scale N] [--vsync] [--aspect auto|8:7|4:3|16:9] [--interp]
  *               [--frames N] [--bmp FILE]        (headless self-test: run N frames, save last frame)
  * keys:  arrows = D-pad, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, RShift = Select
  *        (remappable: see input.h and --dump-input-config)
- *        1-9 = save-state slot, F12 = screenshot, F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F2 = turbo on/off, F4 = record / stop macro, F8 = play macro, F10 = widescreen on/off, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
+ *        1-9 = save-state slot, F12 = screenshot, F1 / gamepad Home = options menu, F3 = next filter, F6 / F7 = next gloves / shorts colour (Shift = previous), F5 / F9 = save / load state, F2 = turbo on/off, F4 = record / stop macro, F8 = play macro, F10 = next aspect ratio, F11 = fullscreen, Tab = fast-forward, P = pause, M = mute, Esc = quit
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -22,6 +22,7 @@
 #include "rewind.h"
 #include "png.h"
 #include "touch.h"
+#include "aspect.h"
 #include "fio.h"
 #include "sha1.h"
 #include <stdarg.h>
@@ -44,12 +45,38 @@ static uint32_t fbig[MAXW * MAXK * H * MAXK];     /* filtered picture (the filte
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex, *otex;
-static int W, par, scale, fullscreen, wide_extra;
+static int W, scale, fullscreen;
 static int last_w, cur_k;
-static int in_portrait;          /* a tall window with touch controls: widescreen is switched off while it lasts */
+static double last_display;
+static AspectShape shape = { 0, 256.0 / 224, ASPECT_8_7 };    /* how the picture is shaped right now (see aspect.h) */
+static double wide_target;       /* --widescreen W:H: the ratio to use for the "16:9" choice (0 = 16:9) */
+static int headless;             /* a scripted run (--frames): the screen's shape is taken as 16:9, so output doesn't depend on the machine */
+
+/* The shape (width / height) of the screen the picture is shown on. Android: the window, which follows rotation and
+   moving between screens. Elsewhere: the monitor, not the window (the window resizes itself to fit the picture). */
+static double screen_aspect(void) {
+    if (headless) return 16.0 / 9;
+#ifdef __ANDROID__
+    if (ren) { int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh); if (ow > 0 && oh > 0) return (double)ow / oh; }
+#endif
+    SDL_Rect r;
+    int di = win ? SDL_GetWindowDisplayIndex(win) : 0;
+    if (di < 0) di = 0;
+    if (SDL_GetDisplayBounds(di, &r) == 0 && r.w > 0 && r.h > 0) return (double)r.w / r.h;
+    return 16.0 / 9;
+}
+/* Work out the shape from the setting and the screen; returns 1 if it changed (the video output needs rebuilding). */
+static int refresh_shape(void) {
+    AspectShape n = aspect_shape(settings.aspect, screen_aspect(), wide_target);
+    int changed = n.extra != shape.extra || n.display != shape.display;
+    shape = n;
+    menu_set_resolved_aspect(n.resolved);
+    return changed;
+}
 
 static void apply_video(void) {
-    ppu_wide_extra = settings.widescreen ? wide_extra : 0;
+    refresh_shape();
+    ppu_wide_extra = shape.extra;
     W = ppu_line_width();
     cur_k = filter_factor(settings.filter);
     if (tex) SDL_DestroyTexture(tex);
@@ -61,9 +88,9 @@ static void apply_video(void) {
     otex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     SDL_SetTextureBlendMode(otex, SDL_BLENDMODE_BLEND);
 #ifndef __ANDROID__
-    if (W != last_w && !fullscreen) SDL_SetWindowSize(win, (par ? W * 8 / 7 : W) * scale, H * scale);
+    if ((W != last_w || shape.display != last_display) && !fullscreen) SDL_SetWindowSize(win, (int)(shape.display * H * scale + 0.5), H * scale);
 #endif
-    last_w = W;
+    last_w = W; last_display = shape.display;
     rewind_configure(settings.rewind);
 }
 /* Where the picture goes in the window: centred, as large as fits (whole-number steps with integer scaling), black
@@ -72,8 +99,8 @@ static void apply_video(void) {
 static SDL_Rect dst;
 static void update_dst(void) {
     int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
-    int lw = par ? W * 8 / 7 : W, lh = H;
-    double sc = fmin((double)ow / lw, (double)oh / lh);
+    double lw = shape.display * H, lh = H;
+    double sc = fmin(ow / lw, oh / lh);
     if (settings.integer_scale && sc >= 1.0) sc = floor(sc);
     int dw = (int)(lw * sc + 0.5), dh = (int)(lh * sc + 0.5);
     int dy = (oh - dh) / 2;
@@ -278,7 +305,7 @@ static void game_reset(void) {
 
 static void usage(const char *prog) {
     fprintf(stderr,
-        "usage: %s ROM [--scale N] [--vsync] [--par] [--interp] [--force] [--widescreen [W:H] | --no-widescreen]\n"
+        "usage: %s ROM [--scale N] [--vsync] [--interp] [--force] [--aspect auto|8:7|4:3|16:9] [--widescreen [W:H] | --no-widescreen] [--touch auto|on|off]\n"
         "          [--filter nearest|smooth|sharp|scanlines|crt] [--integer-scale | --no-integer-scale] [--video-config FILE] [--audio-config FILE] [--cheats-config FILE] [--turbo-config FILE] [--record FILE] [--rewind SECONDS] [--wide-fill pan|clip|mirror|edge|wrap] [--no-count-skew] [--state FILE]\n"
         "          [--input-config FILE] [--dump-input-config] [--list-pads] [--test-input]\n"
         "          [--gloves COLOR] [--shorts COLOR] [--colors-config FILE] [--list-colors]\n"
@@ -357,21 +384,32 @@ int main(int argc, char **argv) {
     int list_pads = 0, test_input = 0, force_rom = 0;
     const char *menu_shot = NULL, *menu_keys = "", *banner_shot = NULL, *banner_text = "";
     const char *gloves_arg = NULL, *shorts_arg = NULL, *colors_cfg = NULL;
-    int wide_a = 16, wide_b = 9;                      /* widescreen target aspect (default 16:9) */
     int vsync = 0, interp = 0, nosound = 0; long frames = -1;
-    int cli_wide = -1, cli_filter = -1, cli_integer = -1, cli_rewind = -1, rewind_shot_steps = 0;     /* command-line overrides of the saved video settings */
+    int cli_aspect = -1, cli_touch = -1, cli_filter = -1, cli_integer = -1, cli_rewind = -1, rewind_shot_steps = 0;     /* command-line overrides of the saved video settings */
     const char *video_cfg = NULL, *audio_cfgfile = NULL, *cheats_cfgfile = NULL, *turbo_cfgfile = NULL, *record_arg = NULL, *filter_shot = NULL, *rewind_shot = NULL;
-    scale = 3; par = 0;
+    scale = 3;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--vsync")) vsync = 1;
-        else if (!strcmp(argv[i], "--par")) par = 1;
+        else if (!strcmp(argv[i], "--par")) cli_aspect = ASPECT_4_3;      /* the old name for stretching to 4:3 */
         else if (!strcmp(argv[i], "--interp")) interp = 1;
         else if (!strcmp(argv[i], "--force")) force_rom = 1;      /* run a ROM that is not the expected release */
         else if (!strcmp(argv[i], "--mute")) nosound = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bmp") && i + 1 < argc) bmp = argv[++i];
-        else if (!strcmp(argv[i], "--no-widescreen")) cli_wide = 0;
+        else if (!strcmp(argv[i], "--no-widescreen")) cli_aspect = ASPECT_8_7;
+        else if (!strcmp(argv[i], "--aspect") && i + 1 < argc) {
+            const char *v = argv[++i]; int a, b;
+            if ((cli_aspect = aspect_parse(v)) < 0) {
+                if (sscanf(v, "%d:%d", &a, &b) == 2 && a > 0 && b > 0) { cli_aspect = ASPECT_16_9; wide_target = (double)a / b; }
+                else { fprintf(stderr, "unknown aspect '%s' (auto, 8:7, 4:3, 16:9 or W:H)\n", v); return 1; }
+            }
+        }
+        else if (!strcmp(argv[i], "--touch") && i + 1 < argc) {
+            const char *v = argv[++i];
+            for (int k = 0; k < TOUCH_COUNT; k++) if (!strcmp(v, touch_mode_name(k))) cli_touch = k;
+            if (cli_touch < 0) { fprintf(stderr, "unknown touch mode '%s' (auto, on, off)\n", v); return 1; }
+        }
         else if (!strcmp(argv[i], "--filter") && i + 1 < argc) {
             cli_filter = filter_parse(argv[++i]);
             if (cli_filter < 0) { fprintf(stderr, "unknown filter '%s' (nearest, smooth, sharp, scanlines, crt)\n", argv[i]); return 1; }
@@ -387,9 +425,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--record") && i + 1 < argc) record_arg = argv[++i];
         else if (!strcmp(argv[i], "--filter-shot") && i + 1 < argc) filter_shot = argv[++i];   /* headless: also save the filtered picture */
         else if (!strcmp(argv[i], "--widescreen")) {
-            cli_wide = 1; wide_a = 16; wide_b = 9;
-            if (i + 1 < argc && sscanf(argv[i + 1], "%d:%d", &wide_a, &wide_b) == 2 && wide_a > 0 && wide_b > 0) i++;
-            else { wide_a = 16; wide_b = 9; }
+            int a, b; cli_aspect = ASPECT_16_9; wide_target = 0;
+            if (i + 1 < argc && sscanf(argv[i + 1], "%d:%d", &a, &b) == 2 && a > 0 && b > 0) { wide_target = (double)a / b; i++; }
         }
         else if (!strcmp(argv[i], "--wide-fill") && i + 1 < argc) {
             const char *v = argv[++i];
@@ -457,19 +494,17 @@ int main(int argc, char **argv) {
     turbo_init(turbo_cfgfile);
     rec_path = record_arg; rec_begin();
     if (load_st && rec_f) rec_mark("started from a loaded state");
-    if (cli_wide >= 0) settings.widescreen = cli_wide;
+    if (cli_aspect >= 0) settings.aspect = cli_aspect;
+    if (cli_touch >= 0) settings.touch_controls = cli_touch;
+    headless = frames >= 0;
     if (cli_filter >= 0) settings.filter = cli_filter;
     if (cli_integer >= 0) settings.integer_scale = cli_integer;
     if (cli_rewind >= 0) settings.rewind = cli_rewind;
     rewind_init(sizeof snes);
-    {   /* picture width that gives the target display aspect, given the pixel aspect (8:7 with --par) */
-        double want = 224.0 * wide_a / wide_b * (par ? 7.0 / 8.0 : 1.0);
-        int ex = (int)((want - 256) / 2 + 0.5);
-        wide_extra = ex < 0 ? 0 : ex > PPU_MAX_EXTRA ? PPU_MAX_EXTRA : ex;
-    }
-    ppu_wide_extra = settings.widescreen ? wide_extra : 0;
+    refresh_shape();
+    ppu_wide_extra = shape.extra;
     W = ppu_line_width();
-    last_w = W;
+    last_w = W; last_display = shape.display;
 
     char srm[1024], st[1024];
     int slot = 1;
@@ -484,7 +519,9 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");     /* Android: otherwise the accelerometer shows up as a "gamepad" */
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");      /* Back is a key for the menu, not "close the app" */
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    int ww = (par ? W * 8 / 7 : W) * scale, wh = H * scale;
+    refresh_shape();                                  /* now the display is known: Auto can look at it */
+    ppu_wide_extra = shape.extra; W = ppu_line_width(); last_w = W;
+    int ww = (int)(shape.display * H * scale + 0.5), wh = H * scale;
 #ifdef __ANDROID__
     const Uint32 win_flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE;
 #else
@@ -522,20 +559,8 @@ int main(int argc, char **argv) {
     while (running && (frames < 0 || frame < frames)) {
         SDL_Event e;
         int esc_pressed = 0;
-        {   /* A tall window with touch controls: a wide picture would be tiny, so widescreen goes off (at start too) and comes back
-               when the window turns sideways, unless the user turned it on themselves in the meantime. */
-            int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
-            touch_set_size(ow, oh);
-            int tall = ow < oh && touch_active_layout();
-            if (tall && !in_portrait) {
-                in_portrait = 1;
-                if (settings.widescreen) { settings_wide_override = 1; settings.widescreen = 0; apply_video(); if (paused || menu_active()) redraw_last_frame(); }
-            } else if (!tall && in_portrait) {
-                in_portrait = 0;
-                if (settings_wide_override == 1 && !settings.widescreen) { settings.widescreen = 1; apply_video(); if (paused || menu_active()) redraw_last_frame(); }
-                settings_wide_override = -1;
-            } else if (in_portrait && settings.widescreen) settings_wide_override = -1;      /* the user chose widescreen here */
-        }
+        if (refresh_shape()) { apply_video(); if (paused || menu_active()) redraw_last_frame(); }      /* the screen turned or moved: Auto may pick another shape */
+        touch_set_mode(settings.touch_controls); touch_set_gamepad(input_pad_present()); touch_set_menu_open(menu_active());
         update_dst();
         while (SDL_PollEvent(&e)) {
             if (touch_event(&e)) continue;
@@ -564,9 +589,9 @@ int main(int argc, char **argv) {
                 case SDLK_F12: take_screenshot(); break;
                 case SDLK_F6: colors_cycle(0, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); toast("GLOVES: %s", colors_describe(0)); break;   /* gloves colour */
                 case SDLK_F7: colors_cycle(1, (SDL_GetModState() & KMOD_SHIFT) ? -1 : 1); toast("SHORTS: %s", colors_describe(1)); break;   /* shorts colour */
-                case SDLK_F10:                                  /* widescreen on/off */
-                    settings.widescreen = !settings.widescreen; settings_save(); apply_video(); if (paused || menu_active()) redraw_last_frame();
-                    toast(settings.widescreen ? "WIDESCREEN ON" : "WIDESCREEN OFF");
+                case SDLK_F10:                                  /* next aspect ratio */
+                    settings.aspect = (settings.aspect + 1) % ASPECT_COUNT; settings_save(); apply_video(); if (paused || menu_active()) redraw_last_frame();
+                    toast("ASPECT: %s", aspect_name(settings.aspect));
                     break;
                 case SDLK_F3:                                   /* next picture filter */
                     settings.filter = (settings.filter + 1) % FILTER_COUNT; settings_save(); apply_video();

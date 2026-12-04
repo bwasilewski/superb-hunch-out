@@ -1,8 +1,10 @@
 /* In-game options menu (player colours and video settings). Drawn into an ARGB overlay buffer that the front end blends
  * over the game picture; driven by the same pad mask the game reads, so keyboard and gamepad both work.
  *
+ * The top level lists the pages (Video, Audio, Controls, Gameplay, Colors) and Reset game / Quit game / Close.
+ *
  *   Up/Down      choose a row           Left/Right   change the value (presets), or adjust a slider
- *   A / Start    edit a custom colour   B / Esc      close (or cancel the custom colour)
+ *   A / Start    open a page, or edit a custom colour   B / Esc   back one level (from the top level: close)
  */
 #ifndef SPO_MENU_H
 #define SPO_MENU_H
@@ -11,6 +13,7 @@
 void menu_open(void);
 void menu_close(void);
 int menu_active(void);
+void menu_set_resolved_aspect(int aspect);   /* what the Auto aspect picked (ASPECT_*), for the row's label */
 int menu_capturing(void);        /* true while the controls screen waits for a key press; hotkeys should be ignored */
 
 enum { MENU_COLORS_CHANGED = 1, MENU_VIDEO_CHANGED = 2, MENU_RESET_GAME = 4, MENU_QUIT = 8 };
